@@ -98,6 +98,30 @@ the protocol in [docs/architecture-review.md](docs/architecture-review.md).
 For scale, a 60 s run of the single-process 1 kHz timer loop (`bg_rt_demo`) on macOS, a non-real-time OS, woke
 182 of 60,000 ticks at least 1 ms late (max 13.8 ms). See [docs/measurements.md](docs/measurements.md).
 
+### Capture and compare live timing
+
+Start the collector on the recording host, then start `bg_live_demo` on QNX with
+`--src qnx --host <recorder-ip> --port 5005`. Keep the demo running until the collector
+exits so it can receive the final `clear` command. Repeat on stock Linux with `--src linux`,
+using the same seed, run length and fault schedule. Set `qnx_ip` and `linux_ip` on the recording
+host to the respective demo hosts' IPv4 addresses.
+
+```sh
+uv run python scripts/capture_telemetry.py --duration 15 --out qnx.jsonl --summary qnx.json \
+  --fault cpu_hog --fault-host "$qnx_ip" --fault-port 5006 --fault-at 5
+uv run python scripts/capture_telemetry.py --duration 15 --out linux.jsonl --summary linux.json \
+  --fault cpu_hog --fault-host "$linux_ip" --fault-port 5006 --fault-at 5
+uv run --with matplotlib python scripts/plot_comparison.py --qnx qnx.jsonl --linux linux.jsonl \
+  --out comparison.png
+```
+
+Capture and fault timers start with the first live packet. The plot uses each demo's sample clock
+and marks the first fault confirmation at the timestamp of the packet that reported it.
+Telemetry v1 reports one rolling p99 lateness value per packet, over up to 10 seconds of
+samples. The summary's p50, nearest-rank p99 and max describe those packet values.
+`total_deadline_misses` comes from the last captured packet in demo time and covers the run up
+to that point. AI percentiles use positive packet reports, which may repeat the latest inference.
+
 ## Quick start
 
 Requires CMake 3.16+, a C11 compiler, and [uv](https://docs.astral.sh/uv/) for Python.
@@ -111,7 +135,7 @@ cmake --build "$build_dir"
 ctest --test-dir "$build_dir" --output-on-failure
 ```
 
-**Python tests** (simulator parity, dataset, export, dashboard bridge):
+**Python tests** (simulator parity, dataset, export, dashboard bridge, telemetry capture and plotting):
 
 ```sh
 uv run --with-requirements requirements.txt --with-requirements dashboard/requirements.txt --with pytest pytest tests
@@ -141,6 +165,7 @@ Copy the binaries to a two-vCPU QNX guest and follow [qnx/README.md](qnx/README.
 | `sim/` | Python reference lung and ventilator simulator |
 | `colab/` | Dataset generation, training and int8 export |
 | `dashboard/` | UDP-to-WebSocket bridge and React UI |
+| `scripts/` | Headless UDP telemetry capture and QNX-vs-Linux comparison plotter |
 | `tests/` | C and Python tests, including parity against the reference simulator |
 | `docs/` | Architecture, decisions, measurements and judging map |
 | `AGENTS.md`, `handoff/` | Team protocol and task inboxes |
