@@ -76,6 +76,12 @@ h2 {
   gap: 8px;
 }
 
+.fault-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
 .fault-btn {
   height: 40px;
   padding: 0 16px;
@@ -87,7 +93,8 @@ h2 {
   font-size: var(--size-caption);
   font-weight: 500;
   cursor: pointer;
-  transition: border-color 200ms ease-out, color 200ms ease-out;
+  white-space: nowrap;
+  transition: background-color 200ms ease-out, border-color 200ms ease-out, color 200ms ease-out;
 }
 
 .fault-btn:hover:enabled {
@@ -95,12 +102,18 @@ h2 {
 }
 
 .fault-btn.reset {
+  border-color: transparent;
+  background: transparent;
   color: var(--text-muted);
 }
 
+.fault-btn.reset:hover:enabled {
+  color: var(--text);
+}
+
 .fault-btn[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: rgba(10, 132, 255, 0.4);
+  background: rgba(10, 132, 255, 0.12);
 }
 
 .fault-btn:disabled {
@@ -159,6 +172,19 @@ h2 {
   display: flex;
   align-items: baseline;
   gap: 12px;
+}
+
+.ai-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-chip {
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--border);
+  color: var(--text);
 }
 
 .misses {

@@ -20,8 +20,7 @@ dashboard-replay: build
 	  if [ -z "$$SIM_BIN" ]; then echo "bg_sim_cli not found under $(BUILD_DIR)" >&2; exit 1; fi; \
 	  uv run --with numpy python dashboard/gen_replay_csvs.py --sim-cli "$$SIM_BIN" --out-dir "$(BUILD_DIR)/replay"; \
 	  uv run --with-requirements dashboard/requirements.txt python dashboard/bridge.py \
-	    --replay-qnx "$(BUILD_DIR)/replay/qnx.csv" \
-	    --replay-linux "$(BUILD_DIR)/replay/linux.csv" & \
+	    --replay "$(BUILD_DIR)/replay/patient.csv" & \
 	  BRIDGE_PID=$$!; \
 	  npm --prefix dashboard/web run dev -- --host 127.0.0.1 --port 5173 & \
 	  VITE_PID=$$!; \

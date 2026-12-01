@@ -10,6 +10,7 @@ interface WaveformChartProps {
   digits: number;
   latestValue: number | undefined;
   showTimeAxis?: boolean;
+  missTimes?: readonly number[];
   getData: () => [number[], (number | null)[]];
   registerUpdater: (src: SourceId, fn: () => void) => () => void;
 }
@@ -25,6 +26,7 @@ export function WaveformChart({
   digits,
   latestValue,
   showTimeAxis = false,
+  missTimes,
   getData,
   registerUpdater,
 }: WaveformChartProps) {
@@ -51,9 +53,9 @@ export function WaveformChart({
           stroke: "#8E8E93",
           size: 48,
           font: AXIS_FONT,
-          grid: { stroke: "rgba(255,255,255,0.06)", width: 1.5 },
+          grid: { show: false },
           ticks: { show: false },
-          splits: () => [yRange[0], (yRange[0] + yRange[1]) / 2, yRange[1]],
+          splits: () => [yRange[1]],
         },
       ],
       series: [
@@ -65,6 +67,25 @@ export function WaveformChart({
           points: { show: false },
         },
       ],
+      hooks: missTimes && {
+        draw: [(plot) => {
+          const { left, top, width, height } = plot.bbox;
+          const bottom = top + height;
+          const { ctx } = plot;
+          ctx.save();
+          ctx.strokeStyle = "#FF453A";
+          ctx.lineWidth = 1.5 * uPlot.pxRatio;
+          ctx.beginPath();
+          for (const t of missTimes) {
+            const x = plot.valToPos(t, "x", true);
+            if (x < left || x > left + width) continue;
+            ctx.moveTo(x, bottom + 2 * uPlot.pxRatio);
+            ctx.lineTo(x, bottom + 8 * uPlot.pxRatio);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }],
+      },
     };
 
     const plot = new uPlot(opts, getData(), el);
@@ -91,15 +112,13 @@ export function WaveformChart({
       ro.disconnect();
       plot.destroy();
     };
-  }, [getData, registerUpdater, src, yRange]);
+  }, [getData, missTimes, registerUpdater, src, yRange]);
 
   return (
     <div className="chart">
       <div className="chart-head">
-        <span className="caption">
-          {label} · {unit}
-        </span>
-        <span>{latestValue === undefined ? "—" : latestValue.toFixed(digits)}</span>
+        <span className="caption">{label}</span>
+        <span>{latestValue === undefined ? "—" : latestValue.toFixed(digits).replace("-", "−")} {unit}</span>
       </div>
       <div className="chart-mount" ref={mountRef} />
       {showTimeAxis && (

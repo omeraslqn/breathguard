@@ -39,6 +39,7 @@ DURATION = 60.0
 WINDOW_S = 3.0
 OFFSET_S = -0.5
 SHARD_SIZE = 50_000
+DEFAULT_MAX_PER_CASE_CLASS = 4
 SPLITS = ("train", "val", "test")
 LABEL_IDS = {label: index for index, label in enumerate(LABELS)}
 PARAM_NAMES = tuple(field.name for cls in (Patient, Ventilator) for field in fields(cls))
@@ -138,7 +139,7 @@ def _source_files():
     return {name: (ROOT / name).read_bytes() for name in SOURCE_FILES}
 
 
-def _metadata(seed: int) -> str:
+def _metadata(seed: int, max_per_case_class: int) -> str:
     digest = hashlib.sha256()
     for name, content in _source_files().items():
         digest.update(name.encode())
@@ -150,6 +151,7 @@ def _metadata(seed: int) -> str:
         "offset_s": OFFSET_S,
         "labels": LABELS,
         "seed": seed,
+        "max_per_case_class": max_per_case_class,
         "git_commit": _git_commit(),
         "source_sha256": digest.hexdigest(),
     })
@@ -180,7 +182,7 @@ with TemporaryDirectory() as workspace:
 """)
 
 
-def _fill_shards(batch, cases, first_case, quotas, counts, writers):
+def _fill_shards(batch, cases, first_case, quotas, counts, writers, max_per_case_class):
     raw_window = round(WINDOW_S * SIM_FS)
     offset = round(OFFSET_S * SIM_FS)
     block = SIM_FS // FS
@@ -192,9 +194,11 @@ def _fill_shards(batch, cases, first_case, quotas, counts, writers):
         result = batch.case(index)
         params = astuple(patient) + astuple(vent)
         p_aw, flow, vol, pmus, phase = batch.waveforms[index]
+        case_counts = [0] * len(LABELS)
         for breath_idx, breath in enumerate(result.breaths):
             label = LABEL_IDS[breath["label"]]
-            if counts[split, label] == quotas[split, label]:
+            if (case_counts[label] >= max_per_case_class
+                    or counts[split, label] == quotas[split, label]):
                 continue
             first = round(breath["start"] * SIM_FS) + offset
             last = first + raw_window
@@ -205,14 +209,20 @@ def _fill_shards(batch, cases, first_case, quotas, counts, writers):
             # A phase transition inside a block yields a fractional mean.
             mean = window.reshape(5, -1, block).mean(axis=2, dtype=np.float64)
             writers[split].add(mean.astype(np.float32), label, case_id, breath_idx, params)
+            case_counts[label] += 1
             counts[split, label] += 1
 
 
-def generate(n: int, batch_size: int, seed: int, device: str, output: Path) -> None:
+def generate(
+    n: int, batch_size: int, seed: int, device: str, output: Path,
+    max_per_case_class: int = DEFAULT_MAX_PER_CASE_CLASS,
+) -> None:
+    if max_per_case_class < 1:
+        raise ValueError("--max-per-case-class must be at least 1")
     quotas = class_quotas(n)
     counts = np.zeros_like(quotas)
     rng = np.random.default_rng(seed)
-    meta = _metadata(seed)
+    meta = _metadata(seed, max_per_case_class)
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
@@ -235,7 +245,7 @@ def generate(n: int, batch_size: int, seed: int, device: str, output: Path) -> N
                 patients, vents, duration=DURATION, fs=SIM_FS, seeds=seeds,
                 device=device, waveform_dtype=np.float32,
             )
-            _fill_shards(batch, cases, first_case, quotas, counts, writers)
+            _fill_shards(batch, cases, first_case, quotas, counts, writers, max_per_case_class)
             del batch
             first_case += batch_size
             print(f"{first_case:,} cases simulated; {counts.sum():,}/{n:,} breaths kept", flush=True)
@@ -253,6 +263,10 @@ def generate(n: int, batch_size: int, seed: int, device: str, output: Path) -> N
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=1_000_000, help="total number of retained breaths")
+    parser.add_argument(
+        "--max-per-case-class", type=int, default=DEFAULT_MAX_PER_CASE_CLASS,
+        help="maximum breaths kept per case and label (default: %(default)s)",
+    )
     parser.add_argument("--batch-size", type=int, help="default 4096 on CUDA or 64 on CPU")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
@@ -279,7 +293,7 @@ def main() -> None:
         if not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful():
             raise SystemExit(1)
     try:
-        generate(args.n, batch_size, args.seed, args.device, args.out)
+        generate(args.n, batch_size, args.seed, args.device, args.out, args.max_per_case_class)
     except (ValueError, FileExistsError) as error:
         parser.error(str(error))
 

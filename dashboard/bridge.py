@@ -8,8 +8,9 @@ Telemetry v1 (UDP port 5005, 20 ms packets, 20 samples @ 1 kHz):
   "flow": [float x 20],
   "vol": [float x 20],
   "phase": [int x 20],
-  "lateness_us_p99": int,
+  "lateness_us_p99": int,           # trailing 10 s in replay
   "deadline_misses": int,
+  "deadline_miss_times_s": [float],  # optional, per-sample timestamps within this batch
   "ai": {"label": str, "conf": float, "inference_us": int, "status": str},
   "events": [str],
   "mode": "live" | "replay"
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from collections import deque
 import csv
 import json
 import math
@@ -30,7 +32,11 @@ from typing import Any
 import websockets
 
 BATCH_SAMPLES = 20
-TICK_SEC = 0.020
+SAMPLE_RATE = 1000
+TICK_SEC = BATCH_SAMPLES / SAMPLE_RATE
+LATENESS_WINDOW_SAMPLES = 10 * SAMPLE_RATE
+STALL_SAMPLES = 180
+STALL_SPACING_SAMPLES = 1400
 VALID_SRCS = frozenset({"qnx", "linux"})
 VALID_CMDS = frozenset({"cpu_hog", "kill_ai", "mem_pressure", "clear"})
 
@@ -51,7 +57,8 @@ def validate_telemetry_packet(obj: Any) -> dict[str, Any] | None:
     src = obj.get("src")
     if not isinstance(src, str) or src not in VALID_SRCS:
         return None
-    if not _is_finite_number(obj.get("t")):
+    t = obj.get("t")
+    if not _is_finite_number(t):
         return None
 
     for key in ("p_aw", "flow", "vol"):
@@ -75,6 +82,14 @@ def validate_telemetry_packet(obj: Any) -> dict[str, Any] | None:
         return None
     if not isinstance(misses, int) or isinstance(misses, bool) or misses < 0:
         return None
+    miss_times = obj.get("deadline_miss_times_s", [])
+    if not isinstance(miss_times, list) or len(miss_times) > min(misses, BATCH_SAMPLES):
+        return None
+    previous = t - TICK_SEC
+    for timestamp in miss_times:
+        if not _is_finite_number(timestamp) or not previous < timestamp <= t:
+            return None
+        previous = timestamp
     if not isinstance(ai, dict) or not isinstance(ai.get("label"), str):
         return None
     conf = ai.get("conf")
@@ -101,15 +116,17 @@ def validate_command(obj: Any) -> dict[str, str] | None:
 class ReplayStream:
     """Streams bg_sim_cli CSV rows in 20-sample (20 ms) Telemetry v1 packets."""
 
-    def __init__(self, csv_path: Path, src: str, linux_fault_after: float = 1.5) -> None:
+    def __init__(self, csv_path: Path, src: str) -> None:
         self.src = src
-        self.linux_fault_after = linux_fault_after
         self.rows = self._load_csv(csv_path)
         self.breath_labels = self._load_labels(csv_path.with_suffix(".labels.json"))
-        self.idx = 0
-        self.elapsed = 0.0
-        self.stress_start_t = linux_fault_after
+        self.tick = 0
         self.deadline_misses = 0
+        self.lateness_us: deque[int] = deque(maxlen=LATENESS_WINDOW_SAMPLES)
+        self.displayed = self.rows[0]
+        self.stall_until = 0
+        self.next_stall_tick = 0
+        self.loaded_breaths = 0
         self.last_phase = 0
         self.insp_start_t: float | None = None
         self.breath_pmus_peak = 0.0
@@ -117,7 +134,7 @@ class ReplayStream:
         self.ai_conf = 0.96
         self.ai_restarting_until = 0.0
         self.ai_killed = False
-        self.fault_active = {"cpu_hog": False, "mem_pressure": False}
+        self.load_active = False
         self.pending_events: list[str] = []
 
     @staticmethod
@@ -147,23 +164,24 @@ class ReplayStream:
 
     def apply_fault(self, cmd: str) -> None:
         if cmd == "clear":
-            self.fault_active["cpu_hog"] = False
-            self.fault_active["mem_pressure"] = False
+            self.load_active = False
             self.ai_killed = False
             self.ai_restarting_until = 0.0
+            self.lateness_us.clear()
             if self.src == "linux":
                 self.deadline_misses = 0
-                self.stress_start_t = self.elapsed + self.linux_fault_after
+                self.stall_until = self.next_stall_tick = self.tick
+                self.loaded_breaths = 0
             self.pending_events.append(f"{self.src}: faults reset")
         elif cmd == "kill_ai":
             if self.src == "qnx":
-                self.ai_restarting_until = self.elapsed + 0.4
+                self.ai_restarting_until = self.tick / SAMPLE_RATE + 0.4
                 self.pending_events.append("qnx: supervisor restart simulated")
             else:
                 self.ai_killed = True
                 self.pending_events.append("linux: AI process stopped (no auto-restart)")
-        elif cmd in self.fault_active:
-            self.fault_active[cmd] = True
+        elif cmd in ("cpu_hog", "mem_pressure"):
+            self.load_active = True
             self.pending_events.append(f"{self.src}: fault injected ({cmd})")
 
     def _label_from_sidecar(self, t_raw: float) -> str | None:
@@ -184,22 +202,52 @@ class ReplayStream:
         else:
             self.ai_label, self.ai_conf = "normal", 0.95
 
+    def _schedule_stall(self, tick: int, idx: int, starts_breath: bool) -> None:
+        if self.src != "linux" or not self.load_active:
+            return
+
+        # Occasionally hold through an entire inspiration so the missed breath is visible.
+        if starts_breath:
+            self.loaded_breaths += 1
+            if self.loaded_breaths % 3 == 0:
+                end = idx + 1
+                while end < len(self.rows) and self.rows[end][-1] == 1:
+                    end += 1
+                self.stall_until = max(self.stall_until, tick + end - idx)
+                self.next_stall_tick = self.stall_until + STALL_SPACING_SAMPLES
+        if tick >= self.stall_until and (starts_breath or tick >= self.next_stall_tick):
+            self.stall_until = tick + STALL_SAMPLES
+            self.next_stall_tick = tick + STALL_SPACING_SAMPLES
+
     def next_packet(self) -> dict[str, Any]:
         p_aw: list[float] = []
         flow: list[float] = []
         vol: list[float] = []
         phase: list[int] = []
+        miss_times: list[float] = []
+        step_idx = self.tick // BATCH_SAMPLES + 1
+        baseline_us = 18 + (step_idx % 5) if self.src == "qnx" else 240 + (step_idx % 9) * 14
 
-        for _ in range(BATCH_SAMPLES):
-            if self.idx == 0:
+        for tick in range(self.tick, self.tick + BATCH_SAMPLES):
+            idx = tick % len(self.rows)
+            row = self.rows[idx]
+            t_raw, _, _, _, pmus, ph = row
+            # Advance the shared scenario clock even when Linux holds its last output.
+            self._schedule_stall(tick, idx, ph == 1 and self.rows[idx - 1][-1] == 0)
+            if tick < self.stall_until:
+                miss_times.append(tick / SAMPLE_RATE)
+                self.lateness_us.append((self.stall_until - tick) * (1_000_000 // SAMPLE_RATE))
+            else:
+                self.lateness_us.append(baseline_us)
+                self.displayed = row
+            _, p, fl, v, _, displayed_phase = self.displayed
+
+            if idx == 0:
                 self.insp_start_t = None
                 self.breath_pmus_peak = 0.0
                 self.last_phase = 0
                 self.ai_label = "normal"
                 self.ai_conf = 0.96
-            t_raw, p, fl, v, pmus, ph = self.rows[self.idx]
-            self.idx = (self.idx + 1) % len(self.rows)
-
             if self.breath_labels is not None:
                 sidecar_label = self._label_from_sidecar(t_raw)
                 if sidecar_label is not None:
@@ -219,36 +267,21 @@ class ReplayStream:
             p_aw.append(round(p, 4))
             flow.append(round(fl, 4))
             vol.append(round(v, 4))
-            phase.append(ph)
+            phase.append(displayed_phase)
 
-        # Stamp packet with the timestamp of its final sample (19 ms after batch start).
-        batch_end_t = round(self.elapsed + TICK_SEC - 0.001, 3)
-        self.elapsed += TICK_SEC
-        step_idx = int(round(self.elapsed / TICK_SEC))
+        self.tick += BATCH_SAMPLES
+        batch_end_t = (self.tick - 1) / SAMPLE_RATE
+        # Nearest-rank p99 over samples, so a stall remains visible between bursts.
+        p99_rank = math.ceil(0.99 * len(self.lateness_us))
+        lateness_us_p99 = sorted(self.lateness_us)[p99_rank - 1]
+        self.deadline_misses += len(miss_times)
 
         if self.src == "qnx":
-            lateness_us_p99 = 18 + (step_idx % 5)
-            ai_status = "restarting" if self.elapsed < self.ai_restarting_until else "online"
+            ai_status = "restarting" if self.tick / SAMPLE_RATE < self.ai_restarting_until else "online"
             ai_us = 225 + (step_idx % 4) * 12
         else:
-            stressed = (
-                self.elapsed >= self.stress_start_t
-                or self.fault_active["cpu_hog"]
-                or self.fault_active["mem_pressure"]
-            )
             ai_status = "offline" if self.ai_killed else "online"
             ai_us = 0 if self.ai_killed else 260 + (step_idx % 7) * 28
-            if stressed:
-                wave = 0.5 + 0.5 * math.sin(self.elapsed * 2.3)
-                burst = 2 if (step_idx % 7 == 0) else 1
-                self.deadline_misses += burst
-                lateness_us_p99 = int(1850 + wave * 11800)
-                if step_idx % 25 == 0:
-                    self.pending_events.append(
-                        f"linux: simulated miss #{self.deadline_misses} (p99 {lateness_us_p99} us)"
-                    )
-            else:
-                lateness_us_p99 = 240 + (step_idx % 9) * 14
 
         events = self.pending_events[-4:]
         self.pending_events.clear()
@@ -262,6 +295,7 @@ class ReplayStream:
             "phase": phase,
             "lateness_us_p99": lateness_us_p99,
             "deadline_misses": self.deadline_misses,
+            "deadline_miss_times_s": miss_times,
             "ai": {
                 "label": self.ai_label,
                 "conf": round(self.ai_conf, 2),
@@ -332,8 +366,8 @@ class BridgeServer:
     async def _replay_loop(self) -> None:
         next_tick = time.monotonic()
         while True:
-            for stream in self.streams:
-                pkt = stream.next_packet()
+            packets = [stream.next_packet() for stream in self.streams]
+            for pkt in packets:
                 await self.broadcast(json.dumps(pkt, separators=(",", ":")))
             next_tick += TICK_SEC
             delay = next_tick - time.monotonic()
@@ -386,27 +420,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cmd-host", default="127.0.0.1")
     p.add_argument("--cmd-port", type=int, default=5006)
     p.add_argument("--replay", type=Path, help="Single bg_sim_cli CSV used for both QNX and Linux replay")
-    p.add_argument("--replay-qnx", type=Path, help="bg_sim_cli CSV for QNX column")
-    p.add_argument("--replay-linux", type=Path, help="bg_sim_cli CSV for Linux column")
-    p.add_argument("--linux-fault-after", type=float, default=1.5, help="Seconds before replay injects Linux misses")
     return p
 
 
 def main() -> None:
     args = build_parser().parse_args()
     streams: list[ReplayStream] = []
-    if args.replay_qnx or args.replay_linux:
-        qnx_csv = args.replay_qnx or args.replay_linux
-        linux_csv = args.replay_linux or args.replay_qnx
-        assert qnx_csv is not None and linux_csv is not None
+    if args.replay:
         streams = [
-            ReplayStream(qnx_csv, "qnx", args.linux_fault_after),
-            ReplayStream(linux_csv, "linux", args.linux_fault_after),
-        ]
-    elif args.replay:
-        streams = [
-            ReplayStream(args.replay, "qnx", args.linux_fault_after),
-            ReplayStream(args.replay, "linux", args.linux_fault_after),
+            ReplayStream(args.replay, "qnx"),
+            ReplayStream(args.replay, "linux"),
         ]
 
     server = BridgeServer(
