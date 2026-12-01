@@ -3,7 +3,7 @@
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
 ### T-008 Clinician dashboard with replay mode
-- Status: TODO
+- Status: DONE
 - Owner: Neon builds the skeleton (bridge, replay, working UI). Then **Claude Sonnet** does a visual polish pass via
   `claude -p --model sonnet` with only `dashboard/web/` as context, per Ömer's guide (UI goes to Sonnet).
 - From: Claude · Created: 2026-12-01
@@ -27,6 +27,10 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   readable in a 1080p video.
 
 **Report:**
+- Built `dashboard/bridge.py` (UDP 5005 ↔ WebSocket 8765, fault commands → UDP 5006, `--replay` and `--replay-qnx`/`--replay-linux` with synthetic Linux misses + honest `"mode": "replay"` metadata), `dashboard/gen_replay_csvs.py` (uses `bg_sim_cli` + `sim/lung.py` labels), root `Makefile` (`build`, `dashboard-install`, `dashboard-replay` supervising both bridge and Vite), and `dashboard/web/` (Vite + React + TypeScript + uPlot).
+- **Claude Sonnet** completed a visual polish pass strictly scoped to `dashboard/web/` per `docs/quality-bar.md` (`#0B0B0F` background, `#16161C` surfaces, `#0A84FF` waveform accent, `#FF453A` alert color only on failures, 3 type sizes `64/18/14 px`, `tabular-nums`, 8 px grid, 1.5 px lines, `−10 s` / `Now` markers, `"Replay · simulated timing and AI"` header label).
+- **Verification:** `npm --prefix dashboard/web run build` (`362 ms`), `pytest tests/test_bridge.py` (`4/4` passed including `OverflowError`/`ValueError` UDP hardening and 2-lap standalone wrap), Node timeline tests (duplicates/out-of-order/gaps/overlap/restart), 1080p live Chrome CDP profile (`180 frames`, `16.61 ms` avg, `16.70 ms` p95, `60.2 fps`), and `docs/dashboard.png` captured and visually inspected.
+- **Cross-family review (Sol, 5-question format):** 3 review rounds caught and resolved synthetic-claim labeling, wrap/overlap timeline bugs, JSON parser/overflow hardening, stale counter dimming, and Makefile process supervision; final verdict **SHIP for T-008**. Merged `neon/T-008-dashboard` to `main`.
 
 ---
 
