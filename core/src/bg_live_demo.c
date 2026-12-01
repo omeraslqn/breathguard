@@ -3,8 +3,7 @@
  *
  * Two threads, as AGENTS.md rule 3 requires:
  *   RT loop    lung step + controller step + lock-free queue push. Nothing else.
- *   telemetry  drains the queue, runs the int8 classifier, talks UDP, injects faults.
- * Each tick's lateness travels in bg_sample.pmus, which telemetry does not report. */
+ *   telemetry  drains the queue, runs the int8 classifier, talks UDP, injects faults. */
 #define _POSIX_C_SOURCE 200809L
 #ifdef __APPLE__
 #define _DARWIN_C_SOURCE /* _SC_NPROCESSORS_ONLN */
@@ -42,19 +41,24 @@ enum {
     WINDOW = 300,               /* 3 s at 100 Hz */
     MAX_EFFORTS = 4096,
     MAX_EVENTS = 8,
+    COMMANDS_PER_POLL = 8,
     MAX_HOGS = 8,
     PACKET_BYTES = 4096
 };
-#define AI_RESTART_NS UINT64_C(400000000)
+#define AI_PAUSE_NS UINT64_C(400000000)
 #define CONF_UNITS 1000.0 /* raw int32 logits have no calibrated scale; this is a display heuristic */
 
 static atomic_bool stop_requested;
 static atomic_bool rt_done;
-static atomic_ullong dropped_samples;
+static atomic_ullong deadline_misses, dropped_samples;
 static atomic_int rt_error;
 
+_Static_assert(ATOMIC_BOOL_LOCK_FREE == 2, "Signal and RT flags must be lock-free");
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "RT status and queue indices must be lock-free");
+_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "RT counters must be lock-free");
+
 typedef struct {
-    const char *src, *host;
+    const char *src, *host, *fault_bind;
     int port, fault_port;
     double duration_s;
     unsigned seed;
@@ -63,9 +67,36 @@ typedef struct {
 /* ---- RT loop ---------------------------------------------------------- */
 
 typedef struct {
-    bg_queue *queue;
-    uint64_t ticks; /* 0 = until stopped */
-} rt_args;
+    bg_sample sample;
+    uint64_t tick, lateness_ns, misses_through_tick;
+} live_entry;
+
+/* One producer and one consumer. Each releases its slot to the other. */
+static struct {
+    live_entry slots[BG_QUEUE_SLOTS];
+    atomic_uint read_index, write_index;
+} queue;
+
+static bool enqueue(const live_entry *entry)
+{
+    unsigned write = atomic_load_explicit(&queue.write_index, memory_order_relaxed);
+    unsigned next = (write + 1) % BG_QUEUE_SLOTS;
+    if (next == atomic_load_explicit(&queue.read_index, memory_order_acquire))
+        return false;
+    queue.slots[write] = *entry;
+    atomic_store_explicit(&queue.write_index, next, memory_order_release);
+    return true;
+}
+
+static bool dequeue(live_entry *entry)
+{
+    unsigned read = atomic_load_explicit(&queue.read_index, memory_order_relaxed);
+    if (read == atomic_load_explicit(&queue.write_index, memory_order_acquire))
+        return false;
+    *entry = queue.slots[read];
+    atomic_store_explicit(&queue.read_index, (read + 1) % BG_QUEUE_SLOTS, memory_order_release);
+    return true;
+}
 
 static bg_effort efforts[MAX_EFFORTS]; /* a breath effort every ~3 s, about 3.4 h */
 
@@ -82,7 +113,7 @@ static void make_efforts(unsigned seed)
 
 static void *rt_loop(void *arg)
 {
-    const rt_args *a = arg;
+    const uint64_t ticks = *(const uint64_t *)arg;
     int err = 0;
 #ifdef __QNX__
     err = bg_qnx_set_role(BG_LUNG_STEP);
@@ -92,27 +123,35 @@ static void *rt_loop(void *arg)
     bg_ctrl ctrl;
     bg_lung lung;
     bg_timer timer;
-    bool armed = false;
     bg_ctrl_init(&ctrl);
     bg_lung_init(&lung, efforts, MAX_EFFORTS);
     if (!err)
         err = bg_timer_start(&timer, UINT64_C(1000000000) / BG_SAMPLE_HZ);
-    armed = !err;
+#ifdef __QNX__
+    bool armed = !err;
+#endif
     for (uint64_t tick = 0;
          !err && !atomic_load_explicit(&stop_requested, memory_order_relaxed) &&
-         (!a->ticks || tick < a->ticks);
+         (!ticks || tick < ticks);
          ++tick) {
         uint64_t late_ns;
         err = bg_timer_wait(&timer, &late_ns);
         if (err)
             break;
-        bg_sample s = bg_lung_step(&lung, &ctrl, &bg_default_patient, &bg_default_ventilator);
-        s.pmus = (double)late_ns;
-        if (!bg_queue_push(a->queue, &s))
-            atomic_fetch_add(&dropped_samples, 1);
+        if (late_ns >= MISS_NS)
+            atomic_fetch_add_explicit(&deadline_misses, 1, memory_order_relaxed);
+        live_entry entry = {
+            .sample = bg_lung_step(&lung, &ctrl, &bg_default_patient, &bg_default_ventilator),
+            .tick = tick, .lateness_ns = late_ns,
+            .misses_through_tick = atomic_load_explicit(&deadline_misses, memory_order_relaxed)
+        };
+        if (!enqueue(&entry))
+            atomic_fetch_add_explicit(&dropped_samples, 1, memory_order_relaxed);
     }
+#ifdef __QNX__
     if (armed)
-        bg_qnx_timer_stop(&timer); /* ENOTSUP on hosts, where the timer is a plain clock */
+        bg_qnx_timer_stop(&timer);
+#endif
     atomic_store(&rt_error, err);
     atomic_store(&rt_done, true);
     return NULL;
@@ -121,7 +160,8 @@ static void *rt_loop(void *arg)
 /* ---- Faults ----------------------------------------------------------- */
 
 typedef struct {
-    atomic_bool run;
+    atomic_bool run, hog_ready;
+    bool hog_announced;
     pthread_t hogs[MAX_HOGS];
     int hog_count;
     unsigned char *pressure;
@@ -129,7 +169,7 @@ typedef struct {
 
 static void *hog_main(void *arg)
 {
-    atomic_bool *run = arg;
+    faults *f = arg;
 #ifdef __QNX__
     int err = bg_qnx_set_role(BG_CHAOS);
     if (err) {
@@ -137,17 +177,18 @@ static void *hog_main(void *arg)
         return NULL;
     }
 #endif
+    atomic_store(&f->hog_ready, true);
     volatile unsigned long sink = 0;
-    while (atomic_load(run))
+    while (atomic_load(&f->run))
         for (unsigned long i = 0; i < 100000; ++i)
             sink += i;
     return NULL;
 }
 
-static bool start_hogs(faults *f)
+static void start_hogs(faults *f)
 {
     if (f->hog_count)
-        return false;
+        return;
 #ifdef _SC_NPROCESSORS_ONLN
     long cpus = sysconf(_SC_NPROCESSORS_ONLN);
 #else
@@ -156,9 +197,8 @@ static bool start_hogs(faults *f)
     int want = cpus < 1 ? 1 : cpus > MAX_HOGS ? MAX_HOGS : (int)cpus;
     atomic_store(&f->run, true);
     while (f->hog_count < want &&
-           pthread_create(&f->hogs[f->hog_count], NULL, hog_main, &f->run) == 0)
+           pthread_create(&f->hogs[f->hog_count], NULL, hog_main, f) == 0)
         ++f->hog_count;
-    return f->hog_count > 0;
 }
 
 #ifndef __QNX__
@@ -183,6 +223,8 @@ static bool clear_faults(faults *f)
     for (int i = 0; i < f->hog_count; ++i)
         pthread_join(f->hogs[i], NULL);
     f->hog_count = 0;
+    atomic_store(&f->hog_ready, false);
+    f->hog_announced = false;
     free(f->pressure);
     f->pressure = NULL;
     return was_active;
@@ -192,18 +234,18 @@ static bool clear_faults(faults *f)
 
 typedef struct {
     const options *opt;
-    bg_queue *queue;
     int udp, fault_udp;
+    int role_error;
     struct sockaddr_in dest;
     bg_clock clock;
     faults faults;
 
-    bg_sample batch[BATCH];
+    live_entry batch[BATCH];
     int batch_len;
     uint32_t lateness_us[LATENESS_WINDOW];
     uint32_t sorted_us[LATENESS_WINDOW]; /* kept off the thread stack for QNX */
     int lateness_len, lateness_head;
-    uint64_t misses, dropped_reported;
+    uint64_t next_tick, dropped_reported;
 
     float window[4][WINDOW];
     int window_len, block_len;
@@ -331,25 +373,21 @@ static void send_batch(telemetry *t)
 {
     char buf[PACKET_BYTES];
     size_t pos = 0;
-    const bg_sample *last = &t->batch[BATCH - 1];
-    int64_t last_tick = llround(last->t * BG_SAMPLE_HZ);
+    const live_entry *last = &t->batch[BATCH - 1];
     double miss_times[BATCH];
     int miss_count = 0;
 
     for (int i = 0; i < BATCH; ++i) {
-        uint64_t us64 = t->batch[i].pmus > 0.0 ? (uint64_t)t->batch[i].pmus / 1000 : 0;
+        const live_entry *entry = &t->batch[i];
+        uint64_t us64 = entry->lateness_ns / 1000;
         uint32_t us = us64 > UINT32_MAX ? UINT32_MAX : (uint32_t)us64;
         t->lateness_us[t->lateness_head] = us;
         t->lateness_head = (t->lateness_head + 1) % LATENESS_WINDOW;
         if (t->lateness_len < LATENESS_WINDOW)
             ++t->lateness_len;
-        feed_window(t, &t->batch[i]);
-        if (t->batch[i].pmus >= MISS_NS) {
-            ++t->misses;
-            int64_t tick = llround(t->batch[i].t * BG_SAMPLE_HZ);
-            if (tick >= 0 && last_tick >= tick && last_tick - tick < BATCH)
-                miss_times[miss_count++] = (double)tick / BG_SAMPLE_HZ;
-        }
+        feed_window(t, &entry->sample);
+        if (entry->lateness_ns >= MISS_NS)
+            miss_times[miss_count++] = entry->sample.t;
     }
     uint64_t dropped = atomic_load(&dropped_samples);
     if (dropped != t->dropped_reported) {
@@ -358,22 +396,23 @@ static void send_batch(telemetry *t)
     }
 
     bool ok = appendf(buf, sizeof buf, &pos, "{\"src\":\"%s\",\"mode\":\"live\",\"t\":%.3f",
-                      t->opt->src, (double)last_tick / BG_SAMPLE_HZ);
+                      t->opt->src, last->sample.t);
     static const char *const names[3] = {"p_aw", "flow", "vol"};
     for (int c = 0; ok && c < 3; ++c) {
         ok = appendf(buf, sizeof buf, &pos, ",\"%s\":[", names[c]);
         for (int i = 0; ok && i < BATCH; ++i) {
-            double v = c == 0 ? t->batch[i].p_aw : c == 1 ? t->batch[i].flow : t->batch[i].vol;
+            const bg_sample *s = &t->batch[i].sample;
+            double v = c == 0 ? s->p_aw : c == 1 ? s->flow : s->vol;
             ok = appendf(buf, sizeof buf, &pos, "%s%.4f", i ? "," : "", v);
         }
         ok = ok && appendf(buf, sizeof buf, &pos, "]");
     }
     ok = ok && appendf(buf, sizeof buf, &pos, ",\"phase\":[");
     for (int i = 0; ok && i < BATCH; ++i)
-        ok = appendf(buf, sizeof buf, &pos, "%s%d", i ? "," : "", t->batch[i].inspiratory ? 1 : 0);
+        ok = appendf(buf, sizeof buf, &pos, "%s%d", i ? "," : "", t->batch[i].sample.inspiratory ? 1 : 0);
     ok = ok && appendf(buf, sizeof buf, &pos,
                        "],\"lateness_us_p99\":%" PRIu32 ",\"deadline_misses\":%" PRIu64 ",\"deadline_miss_times_s\":[",
-                       lateness_p99(t), t->misses);
+                       lateness_p99(t), last->misses_through_tick);
     for (int i = 0; ok && i < miss_count; ++i)
         ok = appendf(buf, sizeof buf, &pos, "%s%.3f", i ? "," : "", miss_times[i]);
     bool paused = t->ai_pause_until_ns != 0;
@@ -389,25 +428,41 @@ static void send_batch(telemetry *t)
         sendto(t->udp, buf, pos, 0, (const struct sockaddr *)&t->dest, sizeof t->dest);
 }
 
-/* Extract the string value of "cmd" from a one-line JSON object. */
-static bool parse_cmd(const char *msg, char *cmd, size_t size)
+static char *skip_space(char *p)
 {
-    const char *p = strstr(msg, "\"cmd\"");
-    if (!p || !(p = strchr(p + 5, ':')) || !(p = strchr(p, '"')))
-        return false;
-    const char *end = strchr(++p, '"');
-    if (!end || (size_t)(end - p) >= size)
-        return false;
-    memcpy(cmd, p, (size_t)(end - p));
-    cmd[end - p] = '\0';
-    return true;
+    return p + strspn(p, " \t\r\n");
+}
+
+/* The bridge sends one object with one literal ASCII command name. */
+static char *parse_cmd(char *msg)
+{
+    char *p = skip_space(msg);
+    if (*p != '{')
+        return NULL;
+    p = skip_space(p + 1);
+    if (strncmp(p, "\"cmd\"", 5) != 0)
+        return NULL;
+    p = skip_space(p + 5);
+    if (*p != ':')
+        return NULL;
+    p = skip_space(p + 1);
+    if (*p != '"')
+        return NULL;
+    char *cmd = p + 1;
+    char *end = cmd + strspn(cmd, "abcdefghijklmnopqrstuvwxyz_");
+    if (*end != '"')
+        return NULL;
+    p = skip_space(end + 1);
+    if (*p != '}' || *skip_space(p + 1) != '\0')
+        return NULL;
+    *end = '\0';
+    return cmd;
 }
 
 static void handle_command(telemetry *t, const char *cmd)
 {
     if (!strcmp(cmd, "cpu_hog")) {
-        if (start_hogs(&t->faults))
-            add_event(t, "cpu_hog_started");
+        start_hogs(&t->faults);
     } else if (!strcmp(cmd, "mem_pressure")) {
 #ifdef __QNX__
         /* mlockall(MCL_FUTURE) is active for the RT thread; skip 128 MiB in-process wiring. */
@@ -416,27 +471,38 @@ static void handle_command(telemetry *t, const char *cmd)
         if (!t->faults.pressure)
             add_event(t, start_pressure(&t->faults) ? "mem_pressure_started" : "mem_pressure_unavailable");
 #endif
+#ifdef BG_HAVE_STUDENT
     } else if (!strcmp(cmd, "kill_ai")) {
-        add_event(t, "ai_killed");
-        /* In-process simulated 400 ms AI pause; real multi-process SIGKILL recovery is in qnx/supervisor + qnx/aid. */
-        t->ai_pause_until_ns = now_ns(t) + AI_RESTART_NS;
+        if (!t->ai_pause_until_ns)
+            add_event(t, "ai_paused_sim");
+        t->ai_pause_until_ns = now_ns(t) + AI_PAUSE_NS;
+#endif
     } else if (!strcmp(cmd, "clear")) {
         if (clear_faults(&t->faults))
             add_event(t, "faults_cleared");
         if (t->ai_pause_until_ns) {
             t->ai_pause_until_ns = 0;
-            add_event(t, "ai_restarted");
+            add_event(t, "ai_resumed_sim");
         }
     }
 }
 
 static void poll_faults(telemetry *t)
 {
-    char msg[256], cmd[32];
-    ssize_t n;
-    while ((n = recv(t->fault_udp, msg, sizeof msg - 1, 0)) > 0) {
+    if (!t->faults.hog_announced && atomic_load(&t->faults.hog_ready)) {
+        add_event(t, "cpu_hog_started");
+        t->faults.hog_announced = true;
+    }
+    char msg[256];
+    for (int i = 0; i < COMMANDS_PER_POLL; ++i) {
+        ssize_t n = recv(t->fault_udp, msg, sizeof msg, 0);
+        if (n < 0)
+            break;
+        if ((size_t)n >= sizeof msg || memchr(msg, '\0', (size_t)n))
+            continue;
         msg[n] = '\0';
-        if (parse_cmd(msg, cmd, sizeof cmd))
+        char *cmd = parse_cmd(msg);
+        if (cmd)
             handle_command(t, cmd);
     }
 }
@@ -445,28 +511,36 @@ static void *telemetry_loop(void *arg)
 {
     telemetry *t = arg;
 #ifdef __QNX__
-    if (bg_qnx_set_role(BG_TELEMETRY))
-        fputs("bg_live_demo: telemetry role setup failed\n", stderr);
+    t->role_error = bg_qnx_set_role(BG_TELEMETRY);
+    if (t->role_error) {
+        fprintf(stderr, "bg_live_demo: telemetry role setup failed: %s\n", strerror(t->role_error));
+        atomic_store(&stop_requested, true);
+        return NULL;
+    }
 #endif
     for (;;) {
         bool finished = atomic_load(&rt_done);
-        bg_sample s;
-        bool got = false;
-        while (bg_queue_pop(t->queue, &s)) {
-            got = true;
-            t->batch[t->batch_len++] = s;
+        live_entry entry;
+        while (dequeue(&entry)) {
+            if (entry.tick != t->next_tick) {
+                t->batch_len = 0;
+                t->window_len = t->block_len = 0;
+                memset(t->block_sum, 0, sizeof t->block_sum);
+            }
+            t->next_tick = entry.tick + 1;
+            t->batch[t->batch_len++] = entry;
             if (t->batch_len == BATCH) {
                 t->batch_len = 0;
                 send_batch(t);
             }
         }
+        if (finished)
+            return NULL;
         poll_faults(t);
         if (t->ai_pause_until_ns && now_ns(t) >= t->ai_pause_until_ns) {
             t->ai_pause_until_ns = 0;
-            add_event(t, "ai_restarted");
+            add_event(t, "ai_resumed_sim");
         }
-        if (finished && !got)
-            return NULL;
         nanosleep(&(struct timespec){.tv_nsec = 2000000}, NULL);
     }
 }
@@ -479,16 +553,14 @@ static void on_signal(int sig)
     atomic_store_explicit(&stop_requested, true, memory_order_relaxed);
 }
 
-static int open_udp(int bind_port)
+static int open_udp(const struct sockaddr_in *bind_addr)
 {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
-    if (fd < 0 || !bind_port)
+    if (fd < 0)
         return fd;
     int flags = fcntl(fd, F_GETFL, 0);
-    struct sockaddr_in addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)bind_port),
-                               .sin_addr.s_addr = htonl(INADDR_ANY)};
     if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0 ||
-        bind(fd, (const struct sockaddr *)&addr, sizeof addr) < 0) {
+        (bind_addr && bind(fd, (const struct sockaddr *)bind_addr, sizeof *bind_addr) < 0)) {
         close(fd);
         return -1;
     }
@@ -506,7 +578,8 @@ static bool parse_int(const char *text, long lo, long hi, long *out)
 
 static bool parse_options(int argc, char **argv, options *o)
 {
-    *o = (options){.src = "linux", .host = "127.0.0.1", .port = 5005, .fault_port = 5006, .seed = 17};
+    *o = (options){.src = "linux", .host = "127.0.0.1", .fault_bind = "127.0.0.1",
+                   .port = 5005, .fault_port = 5006, .seed = 17};
     for (int i = 1; i < argc; i += 2) {
         const char *flag = argv[i], *value = i + 1 < argc ? argv[i + 1] : NULL;
         long v;
@@ -516,6 +589,8 @@ static bool parse_options(int argc, char **argv, options *o)
             o->src = value;
         else if (!strcmp(flag, "--host"))
             o->host = value;
+        else if (!strcmp(flag, "--fault-bind"))
+            o->fault_bind = value;
         else if (!strcmp(flag, "--port") && parse_int(value, 1, 65535, &v))
             o->port = (int)v;
         else if (!strcmp(flag, "--fault-port") && parse_int(value, 1, 65535, &v))
@@ -537,21 +612,24 @@ int main(int argc, char **argv)
 {
     options opt;
     static telemetry t;
-    static bg_queue queue;
     if (!parse_options(argc, argv, &opt)) {
-        fputs("usage: bg_live_demo [--src qnx|linux] [--host IP] [--port UDP] [--fault-port UDP]\n"
+        fputs("usage: bg_live_demo [--src qnx|linux] [--host IP] [--port UDP] [--fault-bind IP] [--fault-port UDP]\n"
               "                    [--duration SEC] [--seed N]\n", stderr);
         return 2;
     }
     t.opt = &opt;
-    t.queue = &queue;
     t.dest = (struct sockaddr_in){.sin_family = AF_INET, .sin_port = htons((uint16_t)opt.port)};
     if (inet_pton(AF_INET, opt.host, &t.dest.sin_addr) != 1) {
         fprintf(stderr, "bg_live_demo: --host must be an IPv4 address: %s\n", opt.host);
         return 2;
     }
-    t.udp = open_udp(0);
-    t.fault_udp = open_udp(opt.fault_port);
+    struct sockaddr_in fault_addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)opt.fault_port)};
+    if (inet_pton(AF_INET, opt.fault_bind, &fault_addr.sin_addr) != 1) {
+        fprintf(stderr, "bg_live_demo: --fault-bind must be an IPv4 address: %s\n", opt.fault_bind);
+        return 2;
+    }
+    t.udp = open_udp(NULL);
+    t.fault_udp = open_udp(&fault_addr);
     if (t.udp < 0 || t.fault_udp < 0) {
         fprintf(stderr, "bg_live_demo: UDP setup (fault port %d): %s\n", opt.fault_port, strerror(errno));
         if (t.udp >= 0)
@@ -583,7 +661,6 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    bg_queue_init(&queue);
     t.ai_label = "warming_up";
     make_efforts(opt.seed);
     uint64_t ticks = 0;
@@ -592,7 +669,6 @@ int main(int argc, char **argv)
         if (ticks == 0)
             ticks = 1;
     }
-    rt_args rt = {.queue = &queue, .ticks = ticks};
     pthread_t rt_thread, tel_thread;
     if (pthread_create(&tel_thread, NULL, telemetry_loop, &t)) {
         fputs("bg_live_demo: telemetry thread start failed\n", stderr);
@@ -600,7 +676,7 @@ int main(int argc, char **argv)
         close(t.fault_udp);
         return EXIT_FAILURE;
     }
-    if (pthread_create(&rt_thread, NULL, rt_loop, &rt)) {
+    if (pthread_create(&rt_thread, NULL, rt_loop, &ticks)) {
         fputs("bg_live_demo: RT thread start failed\n", stderr);
         atomic_store(&rt_done, true);
         pthread_join(tel_thread, NULL);
@@ -608,8 +684,8 @@ int main(int argc, char **argv)
         close(t.fault_udp);
         return EXIT_FAILURE;
     }
-    fprintf(stderr, "bg_live_demo: src=%s telemetry -> %s:%d, fault commands on udp/%d\n",
-            opt.src, opt.host, opt.port, opt.fault_port);
+    fprintf(stderr, "bg_live_demo: src=%s telemetry -> %s:%d, fault commands on %s:%d\n",
+            opt.src, opt.host, opt.port, opt.fault_bind, opt.fault_port);
     pthread_join(rt_thread, NULL);
     pthread_join(tel_thread, NULL);
     clear_faults(&t.faults);
@@ -618,7 +694,7 @@ int main(int argc, char **argv)
     err = atomic_load(&rt_error);
     if (err)
         fprintf(stderr, "bg_live_demo: RT loop stopped: %s\n", strerror(err));
-    fprintf(stderr, "bg_live_demo: deadline_misses=%" PRIu64 " dropped_samples=%llu\n", t.misses,
-            (unsigned long long)atomic_load(&dropped_samples));
-    return err ? EXIT_FAILURE : EXIT_SUCCESS;
+    fprintf(stderr, "bg_live_demo: deadline_misses=%llu dropped_samples=%llu\n",
+            atomic_load(&deadline_misses), atomic_load(&dropped_samples));
+    return err || t.role_error ? EXIT_FAILURE : EXIT_SUCCESS;
 }
