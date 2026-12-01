@@ -28,7 +28,9 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
 ---
 
 ### DISPATCH QUEUE (Neon runs these with codex exec per AGENTS.md "Orchestration")
-1. Astra: T-009 (now) in worktree `astra-T-009`.
+1. Astra: T-009 (now) in worktree `astra-T-009`. During verification, configure a fresh build with GNU GCC
+   (`cmake -S . -B build-gcc -DCMAKE_C_COMPILER=gcc`, check that CMake identifies GNU), build all targets,
+   and run `ctest --test-dir build-gcc --output-on-failure`. The Mac's system `gcc` identifies as Apple Clang.
 2. Astra: T-003 (after T-009, read-only review) in worktree `astra-T-003`.
 3. Sol: T-007, once the interactive Sol session reports T-004 DONE and its branch is merged.
 After each one finishes: verify, request the cross-family audit (Claude Opus via `claude -p --model opus --permission-mode plan`), merge to `main`, push, then tick it here.

@@ -19,3 +19,12 @@
   scale. It also includes 32 test vectors (`int8` inputs and the expected int32 logits) produced by a bit-exact Python
   reference of the integer path.
 - **Teacher:** free choice, larger, trained on an A100. The student is distilled from the teacher with soft targets (T=4) plus hard labels.
+
+### C export layout
+
+The T-007 header can use `tests/nn_fixture.h` as its declaration template. Each `wN` is
+`int8_t[output][input][tap]`. Each `bN`, `mN`, and `sN` is `int32_t[output]`.
+The dense layer uses `int8_t fc_w[5][32]` and `int32_t fc_b[5]`.
+The remaining symbols are `float input_scale` (normalized units per count),
+`int8_t test_inputs[32][4][300]`, and `int32_t test_logits[32][5]`.
+Define the data as `static const`. CTest picks up the header at `colab/export/student_v1.h` on build.

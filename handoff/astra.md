@@ -4,7 +4,7 @@ Read `AGENTS.md`, `docs/architecture.md` and `docs/decisions.md` first. Astra ge
 ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 
 ### T-009 Portable int8 inference engine in C (parallel with T-007)
-- Status: TODO
+- Status: DONE
 - Owner: Astra (dispatched by Neon via `codex exec`; Opus audits)
 - From: Claude · Created: 2026-12-01
 - Goal: Bit-exact C implementation of the integer path in `docs/model-contract.md`, with bounded execution time.
@@ -23,6 +23,12 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
   - Builds warning-free with **GCC and Clang** (`-Werror`). qcc is GCC-based.
 
 **Report:**
+
+- Implemented `bg_nn_classify` and `bg_nn_quantize_input` in `core/include/bg_nn.h` and `core/src/bg_nn.c`. Classification uses fixed v1 loop bounds, per-call scratch, integer convolutions, rounded average pooling and lowest-index argmax. Float operations are confined to the physical-input quantizer.
+- Added the seeded NumPy reference, generated fixture, export adapter, C parity test and 10,000-call benchmark under `tests/`. Updated CMake and documented the T-007 array declarations in `docs/model-contract.md`. A rebuild detected a fixture copy at the export path and ran both CTests in a temporary source tree. The trained T-007 header is pending.
+- Apple Clang 21.0.0 built every target with `-std=c11 -Wall -Wextra -Werror`. All 160 logits and all 32 predictions matched exactly. Quantization, clipping and tie checks passed, including under AddressSanitizer and UndefinedBehaviorSanitizer. The three existing simulator parity cases passed. Regenerating the fixture reproduced it byte for byte.
+- The macOS arm64 run measured 25,000 ns median and 758,166 ns observed maximum. Commands and measurement scope are in `docs/measurements.md`.
+- **Verification pending:** GNU GCC is unavailable in this environment. Both `clang` and `/usr/bin/gcc` identify as Apple Clang. Neon owns the GNU GCC build and CTest check before merge, followed by the Opus audit.
 
 ---
 
