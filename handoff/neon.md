@@ -25,7 +25,7 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
 ---
 
 ### T-002 Colab CLI setup and budget check
-- Status: TODO
+- Status: IN PROGRESS
 - Owner: Neon (Ömer approves the Google login)
 - From: Claude · Created: 2026-12-01
 - Goal: Make it possible to run GPU jobs from the Mac terminal, and know exactly how many compute units we have.
@@ -39,6 +39,15 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   - Never leave a session running. If you used `colab new`, run `colab stop -s <name>`.
 
 **Report:**
+- Installed `google-colab-cli==0.8.0` via `uv tool install google-colab-cli`; `colab version` outputs `Version: 0.8.0` (`/Users/omeraslqn/.local/bin/colab`).
+- Authenticated with Ömer's Google OAuth approval and verified `colab usage`: `Current balance: 326.55 compute units`, `Active assignments: 0`.
+- Ran `colab run --gpu T4 colab/smoke_test.py` end to end (session `run-0354ee`):
+  - `CUDA available: True`
+  - `Device: Tesla T4`
+  - `20 matmuls 4096^2: 0.851 s`
+  - Session terminated automatically; verified afterwards via `colab sessions` (`No active sessions found on server.`) and `colab usage` (`Current balance: 326.55 compute units`, `Usage rate: 0.00/hr`, `Active assignments: 0`).
+- Updated `docs/gpu-log.md` with the T4 smoke test entry and remaining balance.
+- **Open item (why IN PROGRESS):** `colab-cli` (`GET /tun/m/ccu-info`) only returns `consumptionRateHourly` while a VM is active, so it does not expose the A100 CU/hr rate without allocating an A100 VM (avoided per `AGENTS.md` Rule 2). Ömer should check the exact A100 CU/hr rate shown in the Colab Web UI (`View resources` / runtime picker) and record it in `docs/gpu-log.md` (or confirm during the first A100 run).
 
 ---
 
