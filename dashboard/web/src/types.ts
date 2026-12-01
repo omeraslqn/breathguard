@@ -1,0 +1,45 @@
+export type SourceId = "qnx" | "linux";
+
+export type FaultCommand = "cpu_hog" | "kill_ai" | "mem_pressure" | "clear";
+
+export interface TelemetryPacket {
+  src: SourceId;
+  t: number;
+  p_aw: number[];
+  flow: number[];
+  vol: number[];
+  phase: number[];
+  lateness_us_p99: number;
+  deadline_misses: number;
+  ai: {
+    label: string;
+    conf: number;
+    inference_us: number;
+    status?: string;
+  };
+  events: string[];
+}
+
+export interface Sample {
+  pAw: number;
+  flow: number;
+  vol: number;
+}
+
+export interface ColumnSummary {
+  latenessUsP99: number;
+  deadlineMisses: number;
+  aiLabel: string;
+  aiConf: number;
+  aiInferenceUs: number;
+  aiStatus: string;
+  latest: Sample;
+}
+
+export interface RollingBuffers {
+  t: number[];
+  pAw: number[];
+  flow: number[];
+  vol: number[];
+  sampleIndex: number;
+}

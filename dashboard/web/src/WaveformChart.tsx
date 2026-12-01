@@ -1,0 +1,105 @@
+import { useEffect, useRef } from "react";
+import uPlot from "uplot";
+
+interface WaveformChartProps {
+  label: string;
+  unit: string;
+  yRange: [number, number];
+  digits: number;
+  latestValue: number | undefined;
+  getData: () => [number[], number[]];
+  registerUpdater: (fn: () => void) => () => void;
+}
+
+const WINDOW_S = 10;
+const AXIS_FONT = '14px Inter, -apple-system, "Segoe UI", sans-serif';
+
+export function WaveformChart({
+  label,
+  unit,
+  yRange,
+  digits,
+  latestValue,
+  getData,
+  registerUpdater,
+}: WaveformChartProps) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const plotRef = useRef<uPlot | null>(null);
+
+  useEffect(() => {
+    const el = mountRef.current;
+    if (!el) return;
+
+    const opts: uPlot.Options = {
+      width: Math.max(200, el.clientWidth),
+      height: Math.max(96, el.clientHeight),
+      legend: { show: false },
+      cursor: { show: false },
+      select: { show: false, left: 0, top: 0, width: 0, height: 0 },
+      padding: [8, 0, 8, 0],
+      scales: {
+        x: { time: false, auto: false },
+        y: { auto: false, range: () => yRange },
+      },
+      axes: [
+        { show: false },
+        {
+          stroke: "#8E8E93",
+          size: 48,
+          font: AXIS_FONT,
+          grid: { stroke: "rgba(255,255,255,0.06)", width: 1.5 },
+          ticks: { show: false },
+          splits: () => [yRange[0], (yRange[0] + yRange[1]) / 2, yRange[1]],
+        },
+      ],
+      series: [
+        {},
+        {
+          stroke: "#0A84FF",
+          width: 1.5,
+          points: { show: false },
+        },
+      ],
+    };
+
+    const plot = new uPlot(opts, getData(), el);
+    plotRef.current = plot;
+
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      plot.setSize({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+    });
+    ro.observe(el);
+
+    const unregister = registerUpdater(() => {
+      const [xs, ys] = getData();
+      if (xs.length === 0) return;
+      // Newest sample is pinned to the right edge, like a bedside monitor.
+      const last = xs[xs.length - 1];
+      plot.batch(() => {
+        plot.setData([xs, ys], false);
+        plot.setScale("x", { min: last - WINDOW_S, max: last });
+      });
+    });
+
+    return () => {
+      unregister();
+      ro.disconnect();
+      plot.destroy();
+      plotRef.current = null;
+    };
+  }, [getData, registerUpdater, yRange]);
+
+  return (
+    <div className="chart">
+      <div className="chart-head">
+        <span className="caption">
+          {label} · {unit}
+        </span>
+        <span>{latestValue === undefined ? "—" : latestValue.toFixed(digits)}</span>
+      </div>
+      <div className="chart-mount" ref={mountRef} />
+    </div>
+  );
+}

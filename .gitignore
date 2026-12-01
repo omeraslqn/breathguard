@@ -6,3 +6,6 @@ data/
 runs/
 *.pt
 .DS_Store
+build/
+dashboard/web/node_modules/
+dashboard/web/dist/
