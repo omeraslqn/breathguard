@@ -25,8 +25,9 @@ int main(void)
     }
 
     int64_t checksum = 0;
+    const size_t vector_count = sizeof(test_inputs) / sizeof(test_inputs[0]);
     for (size_t i = 0; i < RUNS; ++i) {
-        const int8_t (*input)[300] = test_inputs[i % VECTOR_COUNT];
+        const int8_t (*input)[300] = test_inputs[i % vector_count];
         int32_t logits[5];
         uint64_t start, end;
         if (bg_clock_now_ns(&clock, &start) != 0)

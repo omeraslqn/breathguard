@@ -28,7 +28,15 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 - Added the seeded NumPy reference, generated fixture, export adapter, C parity test and 10,000-call benchmark under `tests/`. Updated CMake and documented the T-007 array declarations in `docs/model-contract.md`. A rebuild detected a fixture copy at the export path and ran both CTests in a temporary source tree. The trained T-007 header is pending.
 - Apple Clang 21.0.0 built every target with `-std=c11 -Wall -Wextra -Werror`. All 160 logits and all 32 predictions matched exactly. Quantization, clipping and tie checks passed, including under AddressSanitizer and UndefinedBehaviorSanitizer. The three existing simulator parity cases passed. Regenerating the fixture reproduced it byte for byte.
 - The macOS arm64 run measured 25,000 ns median and 758,166 ns observed maximum. Commands and measurement scope are in `docs/measurements.md`.
-- **Verification pending:** GNU GCC is unavailable in this environment. Both `clang` and `/usr/bin/gcc` identify as Apple Clang. Neon owns the GNU GCC build and CTest check before merge, followed by the Opus audit.
+
+**Opus audit fixes**
+
+- Documented the exact convolution formula, plain int32 multiplier and shift range in `docs/model-contract.md` and `core/include/bg_nn.h`. The header also documents the C11 casts for mutable input windows and the classifier's stack use. Public function signatures are unchanged.
+- Made the convolution input const and named the layer dimensions, stride, padding and row pitches in `core/src/bg_nn.c`.
+- Isolated the quantizer test from the tie test in `tests/test_nn.c`. A mutable physical window now passes through quantization and classification, with all five logits and the class checked against the reference.
+- Enabled CTest directly and added `-Wpedantic` in `CMakeLists.txt`. Removed the vector-count macro from `tests/nn_vectors.h` and used array sizes in the test and `tests/bg_nn_bench.c`. Updated `docs/measurements.md` to explain the original timing spread and removed the checksum sentence.
+- Apple Clang 21 built every target with `-std=c11 -Wall -Wextra -Wpedantic -Werror`. CTest passed all 32 fixture vectors and the mutable-window test. A temporary fixture copy at the student export path triggered reconfiguration and both tests passed. The macOS benchmark completed 10,000 calls with a 29,458 ns median and a 105,041 ns observed maximum.
+- GNU GCC and qcc are unavailable on this Mac. Neon owns independent verification and the Opus re-review before merge.
 
 ---
 

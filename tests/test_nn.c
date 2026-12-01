@@ -30,27 +30,51 @@ static int test_quantizer(bg_nn_model model)
     return 0;
 }
 
+static int check_prediction(size_t v, const int32_t logits[5], int prediction)
+{
+    int best = 0;
+    for (int c = 0; c < 5; ++c) {
+        int32_t expected = test_logits[v][c];
+        if (logits[c] != expected) {
+            fprintf(stderr, "vector %zu logit %d: expected %" PRId32 ", got %" PRId32 "\n",
+                    v, c, expected, logits[c]);
+            return 1;
+        }
+        if (expected > test_logits[v][best])
+            best = c;
+    }
+    if (prediction != best) {
+        fprintf(stderr, "vector %zu: expected class %d, got %d\n", v, best, prediction);
+        return 1;
+    }
+    return 0;
+}
+
+static int test_physical_window(bg_nn_model model)
+{
+    const size_t v = 4; /* First seeded random window in the fixture. */
+    const float units[4] = {40.0f, 2.0f, 1.0f, 1.0f};
+    float window[4][300];
+    int8_t x[4][300];
+    int32_t logits[5];
+    model.input_scale = 0.25f;
+    for (int c = 0; c < 4; ++c)
+        for (int t = 0; t < 300; ++t)
+            window[c][t] = test_inputs[v][c][t] * model.input_scale * units[c];
+
+    bg_nn_quantize_input(&model, (const float (*)[300])window, x);
+    int prediction = bg_nn_classify(&model, (const int8_t (*)[300])x, logits);
+    return check_prediction(v, logits, prediction);
+}
+
 int main(void)
 {
     bg_nn_model model = vector_model();
     int32_t logits[5];
-    for (size_t v = 0; v < VECTOR_COUNT; ++v) {
+    for (size_t v = 0; v < sizeof(test_inputs) / sizeof(test_inputs[0]); ++v) {
         int prediction = bg_nn_classify(&model, test_inputs[v], logits);
-        int best = 0;
-        for (int c = 0; c < 5; ++c) {
-            int32_t expected = test_logits[v][c];
-            if (logits[c] != expected) {
-                fprintf(stderr, "vector %zu logit %d: expected %" PRId32 ", got %" PRId32 "\n",
-                        v, c, expected, logits[c]);
-                return 1;
-            }
-            if (expected > test_logits[v][best])
-                best = c;
-        }
-        if (prediction != best) {
-            fprintf(stderr, "vector %zu: expected class %d, got %d\n", v, best, prediction);
+        if (check_prediction(v, logits, prediction))
             return 1;
-        }
     }
 
     static const int8_t zero_weights[5][32] = {{0}};
@@ -61,5 +85,5 @@ int main(void)
         fputs("tie must select the first maximum\n", stderr);
         return 1;
     }
-    return test_quantizer(model);
+    return test_quantizer(vector_model()) || test_physical_window(vector_model());
 }

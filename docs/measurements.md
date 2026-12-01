@@ -29,7 +29,9 @@ One run under the default scheduler cycled through the 32 prequantized windows i
 `tests/nn_fixture.h` with the fixture weights. The monotonic clock bracketed each
 `bg_nn_classify` call, including the first. Input quantization and statistics
 were outside the timed interval. The median averages the two central samples.
-The sum of winning logits was 44,088,698. The QNX timing budget still needs a target measurement.
+The 758 µs observed maximum versus the 25 µs median is consistent with cold-cache
+effects and preemption by the non-real-time macOS scheduler. The benchmark
+cannot separate their contributions. The QNX timing budget still needs a target measurement.
 
 To reproduce from the repository root on macOS:
 

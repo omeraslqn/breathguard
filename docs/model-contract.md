@@ -12,7 +12,10 @@
   - Weights: symmetric per-output-channel int8.
   - Activations: per-tensor int8 with zero-point 0 after each ReLU, since outputs are non-negative.
   - Bias: int32.
-  - Requantization: int32 accumulate, multiply by a fixed-point multiplier (int32 M, right shift n), round half away from zero, saturate to int8.
+  - Each convolution output is `clamp(round_half_away(sat32(acc + b) * M / 2^s), 0, 127)`.
+    `acc` is the dot product. Add the channel bias `b` and saturate to the signed int32 range before multiplying in int64.
+    `M` is a plain `int32_t` multiplier and `0 <= s <= 63`. TFLite Q31 fixed-point encoding does not apply.
+    Division by the power of two rounds to nearest, with halfway values rounded away from zero.
   - The global average pool works on int32 sums divided by 38 with the same rounding rule.
   - Logits stay int32. The predicted class is the argmax, ties going to the lowest index.
 - **Export format:** `colab/export/student_v1.h`, C arrays: `w1`, `b1`, `m1`, `s1`, …, `fc_w`, `fc_b`, plus the input quantization

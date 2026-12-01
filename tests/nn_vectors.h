@@ -8,7 +8,6 @@
 #include "nn_fixture.h"
 #endif
 
-#define VECTOR_COUNT (sizeof(test_inputs) / sizeof(test_inputs[0]))
 _Static_assert(sizeof(test_inputs) == 32 * sizeof(int8_t[4][300]), "v1 input vectors");
 _Static_assert(sizeof(test_logits) == 32 * sizeof(int32_t[5]), "v1 reference logits");
 
