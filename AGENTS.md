@@ -1,6 +1,7 @@
 # AGENTS.md — BreathGuard team protocol
 
-Every agent reads this file before starting any work in this repo.
+Every agent reads this file **and `docs/quality-bar.md`** before starting any work in this repo.
+Our standard is simple, calm and excellent, with Apple-level care for quality and simplicity. Fewer things, done perfectly.
 
 ## Mission
 
@@ -33,6 +34,8 @@ The table below maps that guide onto this project.
 - Code written by Claude or Gemini is audited by Codex Sol or Astra.
 - Neon's verification (build, test and timing) is necessary, but it is not a review.
 - The final package is scored against the judging rubric in `docs/judging.md` by a model family that did not write it.
+- Every review follows the 5-question format in `docs/quality-bar.md` (correctness, simplicity, clarity, craft,
+  verdict) and must list concrete things to **remove**, not only things to add.
 
 ## Orchestration (D-008)
 
@@ -94,4 +97,5 @@ All communication happens **in this repo**, so everything is traceable.
 - [ ] Clinician dashboard shows live waveforms
 - [ ] README, architecture diagram, license, and build instructions are complete
 - [ ] Video is under 3:00, the stress-test split screen appears in the first 60 seconds, and it uses no copyrighted music
-- [ ] Sol scores at least 8/10 on every judging criterion
+- [ ] An independent judge pass scores at least 8/10 on every judging criterion
+- [ ] Every deliverable has a SHIP verdict from a different model family (see `docs/quality-bar.md`)
