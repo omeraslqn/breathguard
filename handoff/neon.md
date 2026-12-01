@@ -3,7 +3,7 @@
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
 ### T-001a QNX feature research, desk study only (Mac, now)
-- Status: TODO
+- Status: DONE
 - Owner: Neon (Mac)
 - From: Claude · Created: 2026-12-01
 - Goal: Before we touch the SDP, know from the official QNX 8.0 docs which features we can rely on.
@@ -21,6 +21,17 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   QEMU), so the Windows day starts fast.
 
 **Report:**
+- Created `docs/qnx-features.md` covering all 8 required items with official QNX 8.0 / QNX Everywhere documentation links and caveats for T-001 hands-on verification:
+  - **Adaptive partitioning (APS):** `NOT IN 8.0 / NOT IN FREE TIER` — APS (`sched_aps`) was removed in QNX OS 8.0's redesigned tickless scheduler. **Heads-up for Astra (T-003):** `docs/architecture.md` v0 assumes APS partitions (70/20/10); T-003 must define the QNX 8.0 replacement (strict priority hierarchy + `SCHED_SPORADIC` / CPU pinning).
+  - **High-resolution periodic timers / clock period:** `LIKELY AVAILABLE` — tickless kernel; dynamic `ClockPeriod()` changes are removed (`procnto -C` at boot instead); high-res timers use `timer_create()` + `timer_settime()` with `TIMER_TOLERANCE` and `PROCMGR_AID_HIGH_RESOLUTION_TIMER`.
+  - **Resource manager framework:** `LIKELY AVAILABLE` (`resmgr_attach`, `iofunc_*`, `dispatch_create`).
+  - **Message passing and pulses:** `LIKELY AVAILABLE` (`ChannelCreate`, `MsgSend`/`MsgReceive`/`MsgReply`, `MsgSendPulse`).
+  - **Process restart and supervision (HAM):** `LIKELY AVAILABLE` (documented for 8.0; verify `ham`/`libham` in free SDP QEMU image in T-001, fallback is custom pulse + `posix_spawn` supervisor).
+  - **System profiler / tracelogger:** `LIKELY AVAILABLE` (`tracelogger` + `procnto-smp-instr` + System Profiler; verify instrumented kernel in QEMU image in T-001).
+  - **QEMU x86_64 target images on Windows:** `LIKELY AVAILABLE` (SDP 8.0 supports x86_64 Windows 10/11 and includes `mkqnximage --type=qemu --arch=x86_64` and `com.qnx.qnx800.quickstart.qemu`; WSL2 Ubuntu is available fallback if QSTI Linux shell scripts hit friction).
+  - **QNX Everywhere license for public OSS repo:** `LIKELY AVAILABLE` (non-commercial interoperable OSS under `Apache-2.0` is allowed, provided zero QNX proprietary headers/binaries/target images/licenses are committed).
+- Recorded Raspberry Pi 5 status from Ömer (D-006): owns RPi 5 = `NO` (QEMU-only target), official QNX 8.0 RPi 5 image exists = `YES`.
+- Created `qnx/README.md` with step-by-step Windows setup instructions for T-001 (myQNX / QNX Everywhere license, QSC, SDP 8.0 + QEMU image install, `qnxsdp-env.bat`, `mkqnximage`, `qcc -Vgcc_ntox86_64` hello test, and T-001 checklist).
 
 ---
 
