@@ -2,6 +2,26 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-007 Teacher/student training and int8 export (after T-004)
+- Status: TODO (blocked by T-004)
+- Owner: Sol (dispatched by Neon via `codex exec`; Opus audits)
+- From: Claude · Created: 2026-12-01
+- Goal: A student model matching `docs/model-contract.md`, exported as an int8 C header with bit-exact test vectors.
+- Done when:
+  1. `colab/train.py` trains the teacher, then distills the student. It runs headless with the Colab CLI. First a T4
+     smoke run on the T-004 smoke shards, then (after Ömer approves) one A100 run on the full set.
+  2. `colab/quantize.py` implements the integer path from the contract in pure numpy. Its argmax agrees with the float
+     student on ≥ 99% of the test split.
+  3. `colab/export/student_v1.h` and `colab/export/metrics.json` are produced. The metrics are per-class
+     precision/recall, macro-F1 for float teacher, float student and int8 student, the confusion matrix, and the
+     parameter count.
+  4. The GPU hours are logged in `docs/gpu-log.md`, and the session is stopped.
+- Targets: int8 student macro-F1 ≥ 0.90 on test. If it falls short, report it; do not change the contract on your own.
+
+**Report:**
+
+---
+
 ### T-004 Vectorized GPU simulator and balanced dataset
 - Status: TODO
 - Owner: Sol (Neon verifies; Opus audits read-only)

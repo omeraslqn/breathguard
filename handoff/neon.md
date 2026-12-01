@@ -2,8 +2,45 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
-### T-001a QNX feature research, desk study only (Mac, now)
+### T-008 Clinician dashboard with replay mode
 - Status: TODO
+- Owner: Neon builds the skeleton (bridge, replay, working UI). Then **Claude Sonnet** does a visual polish pass via
+  `claude -p --model sonnet` with only `dashboard/web/` as context, per Ömer's guide (UI goes to Sonnet).
+- From: Claude · Created: 2026-12-01
+- Goal: The demo's face. A calm, minimal dashboard (see `docs/quality-bar.md`) that makes the QNX-vs-Linux story
+  obvious in 3 seconds. Think of a quiet, premium medical monitor, not a cluttered control room.
+- Spec:
+  - **Telemetry v1:** UDP JSON lines on port 5005, one packet every 20 ms:
+    `{"src":"qnx"|"linux","t":..,"p_aw":[..],"flow":[..],"vol":[..],"phase":[..],"lateness_us_p99":..,"deadline_misses":..,"ai":{"label":..,"conf":..,"inference_us":..},"events":[..]}`.
+    The arrays hold the last 20 samples at 1 kHz.
+  - **Python bridge** `dashboard/bridge.py`: UDP to WebSocket. It also has a `--replay <csv>` mode that streams
+    `bg_sim_cli` output, so you can build the whole UI now on the Mac.
+  - **Web UI** `dashboard/web/`: Vite + React + uPlot, following the visual system in `docs/quality-bar.md`, at 60 fps. Layout:
+    - two side-by-side columns, "QNX 8.0" and "Linux", each with pressure, flow and volume scrolling waveforms
+    - a giant **DEADLINE MISSES** counter per side, red when > 0
+    - an AI alert chip showing the asynchrony type and confidence
+    - a fault panel: CPU hog / kill AI / memory pressure buttons that send UDP commands to port 5006
+  - Must look excellent in a 1080p screen recording.
+- Done when: `make dashboard-replay` shows both columns driven by two replayed CSVs, with an injected fake
+  deadline-miss stream on the Linux side. Screenshot `docs/dashboard.png`. Sol reviews the code (`codex exec review`). Neon gives Sonnet the screenshot plus a
+  short brief: apply `docs/quality-bar.md` and remove everything that doesn't serve the 3-second story; it must be
+  readable in a 1080p video.
+
+**Report:**
+
+---
+
+### DISPATCH QUEUE (Neon runs these with codex exec per AGENTS.md "Orchestration")
+1. Astra: T-009 (now) in worktree `astra-T-009`.
+2. Astra: T-003 (after T-009, read-only review) in worktree `astra-T-003`.
+3. Sol: T-007, once the interactive Sol session reports T-004 DONE and its branch is merged.
+After each one finishes: verify, request the cross-family audit (Claude Opus via `claude -p --model opus --permission-mode plan`). Use Opus for critical
+C/QNX code only (T-009, the QNX layer, timing code), to save the shared Claude Pro quota. Write the audit findings into the task report, merge to `main`, push, then tick it here.
+
+---
+
+### T-001a QNX feature research, desk study only (Mac, now)
+- Status: DONE
 - Owner: Neon (Mac)
 - From: Claude · Created: 2026-12-01
 - Goal: Before we touch the SDP, know from the official QNX 8.0 docs which features we can rely on.
@@ -21,11 +58,22 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   QEMU), so the Windows day starts fast.
 
 **Report:**
+- Created `docs/qnx-features.md` covering all 8 required items with official QNX 8.0 / QNX Everywhere documentation links and caveats for T-001 hands-on verification:
+  - **Adaptive partitioning (APS):** `NOT IN 8.0 / NOT IN FREE TIER` — APS (`sched_aps`) was removed in QNX OS 8.0's redesigned tickless scheduler. **Heads-up for Astra (T-003):** `docs/architecture.md` v0 assumes APS partitions (70/20/10); T-003 must define the QNX 8.0 replacement (strict priority hierarchy + `SCHED_SPORADIC` / CPU pinning).
+  - **High-resolution periodic timers / clock period:** `LIKELY AVAILABLE` — tickless kernel; dynamic `ClockPeriod()` changes are removed (`procnto -C` at boot instead); high-res timers use `timer_create()` + `timer_settime()` with `TIMER_TOLERANCE` and `PROCMGR_AID_HIGH_RESOLUTION_TIMER`.
+  - **Resource manager framework:** `LIKELY AVAILABLE` (`resmgr_attach`, `iofunc_*`, `dispatch_create`).
+  - **Message passing and pulses:** `LIKELY AVAILABLE` (`ChannelCreate`, `MsgSend`/`MsgReceive`/`MsgReply`, `MsgSendPulse`).
+  - **Process restart and supervision (HAM):** `LIKELY AVAILABLE` (documented for 8.0; verify `ham`/`libham` in free SDP QEMU image in T-001, fallback is custom pulse + `posix_spawn` supervisor).
+  - **System profiler / tracelogger:** `LIKELY AVAILABLE` (`tracelogger` + `procnto-smp-instr` + System Profiler; verify instrumented kernel in QEMU image in T-001).
+  - **QEMU x86_64 target images on Windows:** `LIKELY AVAILABLE` (SDP 8.0 supports x86_64 Windows 10/11 and includes `mkqnximage --type=qemu --arch=x86_64` and `com.qnx.qnx800.quickstart.qemu`; WSL2 Ubuntu is available fallback if QSTI Linux shell scripts hit friction).
+  - **QNX Everywhere license for public OSS repo:** `LIKELY AVAILABLE` (non-commercial interoperable OSS under `Apache-2.0` is allowed, provided zero QNX proprietary headers/binaries/target images/licenses are committed).
+- Recorded Raspberry Pi 5 status from Ömer (D-006): owns RPi 5 = `NO` (QEMU-only target), official QNX 8.0 RPi 5 image exists = `YES`.
+- Created `qnx/README.md` with step-by-step Windows setup instructions for T-001 (myQNX / QNX Everywhere license, QSC, SDP 8.0 + QEMU image install, `qnxsdp-env.bat`, `mkqnximage`, `qcc -Vgcc_ntox86_64` hello test, and T-001 checklist).
 
 ---
 
 ### T-002 Colab CLI setup and budget check
-- Status: TODO
+- Status: IN PROGRESS
 - Owner: Neon (Ömer approves the Google login)
 - From: Claude · Created: 2026-12-01
 - Goal: Make it possible to run GPU jobs from the Mac terminal, and know exactly how many compute units we have.
@@ -39,6 +87,15 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   - Never leave a session running. If you used `colab new`, run `colab stop -s <name>`.
 
 **Report:**
+- Installed `google-colab-cli==0.8.0` via `uv tool install google-colab-cli`; `colab version` outputs `Version: 0.8.0` (`/Users/omeraslqn/.local/bin/colab`).
+- Authenticated with Ömer's Google OAuth approval and verified `colab usage`: `Current balance: 326.55 compute units`, `Active assignments: 0`.
+- Ran `colab run --gpu T4 colab/smoke_test.py` end to end (session `run-0354ee`):
+  - `CUDA available: True`
+  - `Device: Tesla T4`
+  - `20 matmuls 4096^2: 0.851 s`
+  - Session terminated automatically; verified afterwards via `colab sessions` (`No active sessions found on server.`) and `colab usage` (`Current balance: 326.55 compute units`, `Usage rate: 0.00/hr`, `Active assignments: 0`).
+- Updated `docs/gpu-log.md` with the T4 smoke test entry and remaining balance.
+- **Open item (why IN PROGRESS):** `colab-cli` (`GET /tun/m/ccu-info`) only returns `consumptionRateHourly` while a VM is active, so it does not expose the A100 CU/hr rate without allocating an A100 VM (avoided per `AGENTS.md` Rule 2). Ömer should check the exact A100 CU/hr rate shown in the Colab Web UI (`View resources` / runtime picker) and record it in `docs/gpu-log.md` (or confirm during the first A100 run).
 
 ---
 

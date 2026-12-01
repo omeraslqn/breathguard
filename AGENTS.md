@@ -1,6 +1,7 @@
 # AGENTS.md — BreathGuard team protocol
 
-Every agent reads this file before starting any work in this repo.
+Every agent reads this file **and `docs/quality-bar.md`** before starting any work in this repo.
+Our standard is simple, calm and excellent, with Apple-level care for quality and simplicity. Fewer things, done perfectly.
 
 ## Mission
 
@@ -25,7 +26,7 @@ The table below maps that guide onto this project.
 | **Neon** | Antigravity, Gemini 4 Neon | Day-to-day orchestrator and verifier | Reads the repo, frames tasks for others, runs builds, tests and timing measurements, runs Colab CLI jobs |
 | **Hydrogen** | Antigravity, Gemini 4 Hydrogen | Fast executor | Boilerplate, tests, lint and type fixes, plotting scripts |
 | **Sol** | Codex CLI, `gpt-6.2-sol` | Daily implementer and reviewer | Python simulator, training scripts, dashboard backend, `git diff` reviews |
-| **Astra** | Codex CLI, `gpt-6.2-astra` | Hard real-time and C specialist | QNX control loop, resource manager, IPC, partitioning, int8 inference in C. Always gets a strict spec first. |
+| **Astra** | Codex CLI, `gpt-6.2-astra` | Hard real-time and C specialist | QNX control loop, resource manager, IPC, priorities and core pinning, int8 inference in C. Always gets a strict spec first. |
 | **Sonnet / Opus** | Claude Code CLI | UI builder and cross-family auditor | Sonnet builds the clinician dashboard UI. Opus audits critical code read-only (`--permission-mode plan`). |
 
 **Cross-family rule:** nobody grades their own work.
@@ -33,6 +34,20 @@ The table below maps that guide onto this project.
 - Code written by Claude or Gemini is audited by Codex Sol or Astra.
 - Neon's verification (build, test and timing) is necessary, but it is not a review.
 - The final package is scored against the judging rubric in `docs/judging.md` by a model family that did not write it.
+- Every review follows the 5-question format in `docs/quality-bar.md` (correctness, simplicity, clarity, craft,
+  verdict) and must list concrete things to **remove**, not only things to add.
+
+## Orchestration (D-008)
+
+Neon is the dispatcher on Ömer's machine. For a task owned by Sol or Astra, Neon:
+
+1. Creates a worktree for the task:
+   `git worktree add ../breathguard-worktrees/<agent>-<task> -b <agent>/<task> main`
+2. Runs the model non-interactively in that worktree:
+   `codex exec --full-auto -m gpt-6.2-<sol|astra> -C ../breathguard-worktrees/<agent>-<task> "Read AGENTS.md, then do <task> in handoff/<agent>.md. Write your report under the task, commit and push your branch."`
+3. Verifies the result itself (build, tests, timing), then asks for the cross-family review.
+4. Merges to `main` only when both pass, and records the merge in the task report.
+5. Never runs two agents in the same working directory.
 
 ## How we communicate
 
@@ -82,4 +97,5 @@ All communication happens **in this repo**, so everything is traceable.
 - [ ] Clinician dashboard shows live waveforms
 - [ ] README, architecture diagram, license, and build instructions are complete
 - [ ] Video is under 3:00, the stress-test split screen appears in the first 60 seconds, and it uses no copyrighted music
-- [ ] Sol scores at least 8/10 on every judging criterion
+- [ ] An independent judge pass scores at least 8/10 on every judging criterion
+- [ ] Every deliverable has a SHIP verdict from a different model family (see `docs/quality-bar.md`)
