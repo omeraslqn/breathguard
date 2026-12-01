@@ -1,4 +1,4 @@
-"""Generate two deterministic bg_sim_cli CSV files (and simulator breath labels) for replay mode."""
+"""Generate one deterministic bg_sim_cli trace and labels shared by both columns."""
 from __future__ import annotations
 
 import argparse
@@ -36,16 +36,16 @@ def write_case_csv(sim_cli: Path, out_csv: Path, seed: int, duration: int) -> No
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate QNX and Linux replay CSVs from bg_sim_cli")
+    parser = argparse.ArgumentParser(description="Generate a shared QNX and Linux trace from bg_sim_cli")
     parser.add_argument("--sim-cli", type=Path, default=ROOT / "build" / "bg_sim_cli")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "build" / "replay")
     parser.add_argument("--duration", type=int, default=30)
     args = parser.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    write_case_csv(args.sim_cli, args.out_dir / "qnx.csv", seed=17, duration=args.duration)
-    write_case_csv(args.sim_cli, args.out_dir / "linux.csv", seed=2, duration=args.duration)
-    print(f"Generated {args.out_dir / 'qnx.csv'} and {args.out_dir / 'linux.csv'}")
+    trace = args.out_dir / "patient.csv"
+    write_case_csv(args.sim_cli, trace, seed=17, duration=args.duration)
+    print(f"Generated {trace} for both replay columns")
 
 
 if __name__ == "__main__":

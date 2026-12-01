@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import sys
 
+import pytest
 import websockets
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,8 +33,8 @@ def test_replay_stream_schema_wrap_and_faults(tmp_path: Path) -> None:
     labels_path = csv_path.with_suffix(".labels.json")
     labels_path.write_text(json.dumps([{"start": 0.0, "end": 0.12, "label": "normal"}]))
 
-    qnx = bridge.ReplayStream(csv_path, "qnx", linux_fault_after=0.05)
-    linux = bridge.ReplayStream(csv_path, "linux", linux_fault_after=0.05)
+    qnx = bridge.ReplayStream(csv_path, "qnx")
+    linux = bridge.ReplayStream(csv_path, "linux")
 
     for _ in range(15):
         qp = qnx.next_packet()
@@ -55,7 +56,10 @@ def test_replay_stream_schema_wrap_and_faults(tmp_path: Path) -> None:
         assert isinstance(pkt["events"], list)
 
     assert qp["deadline_misses"] == 0
-    assert lp["deadline_misses"] > 0
+    assert qp["deadline_miss_times_s"] == []
+    assert lp["deadline_misses"] == 0
+    assert lp["deadline_miss_times_s"] == []
+    assert bridge.validate_telemetry_packet(lp) == lp
 
     qnx.apply_fault("kill_ai")
     linux.apply_fault("kill_ai")
@@ -68,7 +72,82 @@ def test_replay_stream_schema_wrap_and_faults(tmp_path: Path) -> None:
     linux.apply_fault("clear")
     lp3 = linux.next_packet()
     assert lp3["deadline_misses"] == 0
+    assert lp3["deadline_miss_times_s"] == []
     assert lp3["ai"]["status"] == "online"
+
+
+@pytest.mark.parametrize("fault", ["cpu_hog", "mem_pressure"])
+def test_replay_shares_scenario_and_marks_each_held_tick(tmp_path: Path, fault: str) -> None:
+    csv_path = tmp_path / "shared.csv"
+    rows = ["t,p_aw,flow,vol,pmus,phase\n"]
+    for tick in range(3101):
+        phase = int(100 <= tick % 1000 < 500)
+        rows.append(f"{tick / 1000},{17 if phase else 5},{tick / 10000},{tick / 10000},1,{phase}\n")
+    csv_path.write_text("".join(rows))
+    qnx = bridge.ReplayStream(csv_path, "qnx")
+    linux = bridge.ReplayStream(csv_path, "linux")
+    channels = ("p_aw", "flow", "vol", "phase")
+
+    def waveforms(packet):
+        return list(zip(*(packet[key] for key in channels)))
+
+    for _ in range(4):
+        qp, lp = qnx.next_packet(), linux.next_packet()
+        assert qp["t"] == lp["t"]
+        assert waveforms(qp) == waveforms(lp)
+        assert lp["deadline_miss_times_s"] == []
+
+    last_output = waveforms(lp)[-1]
+    qnx.apply_fault(fault)
+    linux.apply_fault(fault)
+    qnx_phases, linux_phases = [], []
+    total_misses = 0
+    for first_tick in range(80, 3200, 20):
+        qp, lp = qnx.next_packet(), linux.next_packet()
+        assert qp["t"] == lp["t"] == (first_tick + 19) / 1000
+        assert qp["deadline_misses"] == 0
+        assert qp["deadline_miss_times_s"] == []
+        assert bridge.validate_telemetry_packet(lp) == lp
+        miss_times = set(lp["deadline_miss_times_s"])
+        total_misses += len(miss_times)
+        assert lp["deadline_misses"] == total_misses
+        for offset, (baseline, actual) in enumerate(zip(waveforms(qp), waveforms(lp))):
+            missed = (first_tick + offset) / 1000 in miss_times
+            assert actual == (last_output if missed else baseline)
+            last_output = actual
+            qnx_phases.append(baseline[-1])
+            linux_phases.append(actual[-1])
+
+    assert total_misses > 0
+    assert qnx_phases.index(1) == 20
+    assert linux_phases.index(1) > 20  # first inspiration is late under load
+    assert not any(linux_phases[2100 - 80:2500 - 80])  # third inspiration was missed
+
+    linux.apply_fault("clear")
+    qp, lp = qnx.next_packet(), linux.next_packet()
+    assert qp["t"] == lp["t"]
+    assert waveforms(qp) == waveforms(lp)
+    assert lp["deadline_misses"] == 0
+    assert lp["deadline_miss_times_s"] == []
+
+
+def test_replay_lateness_p99_retains_stall_between_batches(tmp_path: Path) -> None:
+    csv_path = tmp_path / "idle.csv"
+    csv_path.write_text("t,p_aw,flow,vol,pmus,phase\n" + "0,5,0,0,0,0\n" * 20)
+    linux = bridge.ReplayStream(csv_path, "linux")
+    for _ in range(500):
+        assert linux.next_packet()["lateness_us_p99"] < 400
+
+    linux.apply_fault("cpu_hog")
+    for _ in range(10):
+        packet = linux.next_packet()
+    assert packet["deadline_misses"] == 180
+    assert packet["deadline_miss_times_s"] == []
+    # Exactly 100 samples rank above this value in the last 10,000 ticks.
+    assert packet["lateness_us_p99"] == 80_000
+
+    linux.apply_fault("clear")
+    assert linux.next_packet()["lateness_us_p99"] < 400
 
 
 def test_standalone_replay_wrap_matches_across_laps(tmp_path: Path) -> None:
@@ -116,6 +195,11 @@ def test_validation_rejects_malformed_inputs() -> None:
     assert bridge.validate_telemetry_packet(dict(valid_pkt, lateness_us_p99=float("nan"))) is None
     assert bridge.validate_telemetry_packet(dict(valid_pkt, phase=[2] * 20)) is None
 
+    timed_pkt = dict(valid_pkt, src="linux", deadline_misses=2)
+    assert bridge.validate_telemetry_packet(dict(timed_pkt, deadline_miss_times_s=[0.001, 0.020]))
+    for bad_times in (None, [True], [float("nan")], [0.0], [0.021], [0.015, 0.015], [0.01, 0.005], [0.01, 0.015, 0.02]):
+        assert bridge.validate_telemetry_packet(dict(timed_pkt, deadline_miss_times_s=bad_times)) is None
+
 
 def test_udp_and_ws_relay() -> None:
     async def run() -> None:
@@ -142,14 +226,15 @@ def test_udp_and_ws_relay() -> None:
             async with websockets.connect(f"ws://127.0.0.1:{ws_port}") as ws:
                 tx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 pkt = {
-                    "src": "qnx",
+                    "src": "linux",
                     "t": 0.02,
                     "p_aw": [5.0] * 20,
                     "flow": [0.0] * 20,
                     "vol": [0.0] * 20,
                     "phase": [0] * 20,
                     "lateness_us_p99": 18,
-                    "deadline_misses": 0,
+                    "deadline_misses": 1,
+                    "deadline_miss_times_s": [0.018],
                     "ai": {"label": "normal", "conf": 0.99, "inference_us": 210},
                     "events": [],
                 }
@@ -164,8 +249,7 @@ def test_udp_and_ws_relay() -> None:
                 tx.close()
 
                 received = json.loads(await asyncio.wait_for(ws.recv(), timeout=2.0))
-                assert received["src"] == "qnx"
-                assert received["deadline_misses"] == 0
+                assert received == pkt
 
                 await ws.send(json.dumps({"cmd": None}))
                 await ws.send(json.dumps({"cmd": "cpu_hog"}))

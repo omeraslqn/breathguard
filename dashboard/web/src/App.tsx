@@ -18,13 +18,14 @@ const RESTART_JUMP_S = 1.0;
 const GAP_THRESHOLD_S = 0.035;
 const WS_URL = import.meta.env.VITE_BRIDGE_WS || "ws://127.0.0.1:8765";
 
-const PERSISTENT_FAULTS: { cmd: FaultCommand; label: string }[] = [
+const FAULTS = [
   { cmd: "cpu_hog", label: "CPU hog" },
   { cmd: "mem_pressure", label: "Memory pressure" },
-];
+  { cmd: "kill_ai", label: "Kill AI" },
+] as const;
 
 function makeBuffers(): RollingBuffers {
-  return { t: [], pAw: [], flow: [], vol: [], lastPacketT: null };
+  return { t: [], pAw: [], flow: [], vol: [], missTimes: [], lastPacketT: null };
 }
 
 function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null {
@@ -38,6 +39,7 @@ function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null 
       buf.pAw.length = 0;
       buf.flow.length = 0;
       buf.vol.length = 0;
+      buf.missTimes.length = 0;
     } else {
       // Discard duplicate or slightly out-of-order batch.
       return null;
@@ -52,7 +54,7 @@ function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null 
   buf.lastPacketT = pkt.t;
 
   // pkt.t is the timestamp of the final sample in this 1 kHz batch.
-  for (let i = 0; i < n; i += DECIMATE) {
+  for (let i = (n - 1) % DECIMATE; i < n; i += DECIMATE) {
     const sampleT = pkt.t - (n - 1 - i) * 0.001;
     if (buf.t.length > 0 && sampleT <= buf.t[buf.t.length - 1]) {
       continue;
@@ -70,6 +72,11 @@ function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null 
     buf.flow.shift();
     buf.vol.shift();
   }
+  if (pkt.deadline_miss_times_s) buf.missTimes.push(...pkt.deadline_miss_times_s);
+  const firstRetainedMiss = buf.missTimes.findIndex((t) => t >= cutoff);
+  if (firstRetainedMiss === -1) buf.missTimes.length = 0;
+  else if (firstRetainedMiss > 0) buf.missTimes.splice(0, firstRetainedMiss);
+
   return { pAw: pkt.p_aw[n - 1], flow: pkt.flow[n - 1], vol: pkt.vol[n - 1] };
 }
 
@@ -219,6 +226,7 @@ export function App() {
   };
 
   const modeLabel = mode === "replay" ? "Replay · simulated timing and AI" : "Simulated patient · 10 s window";
+  const aiFaultActive = summaries.linux?.aiStatus === "offline" || summaries.qnx?.aiStatus === "restarting";
 
   return (
     <div className="app">
@@ -231,26 +239,20 @@ export function App() {
 
         <div className="controls">
           {!connected && <span className="caption">Reconnecting…</span>}
-          {PERSISTENT_FAULTS.map(({ cmd, label }) => (
-            <button
-              key={cmd}
-              type="button"
-              className="fault-btn"
-              aria-pressed={Boolean(activeFaults[cmd])}
-              disabled={!connected}
-              onClick={() => sendFault(cmd)}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="fault-btn"
-            disabled={!connected}
-            onClick={() => sendFault("kill_ai")}
-          >
-            Kill AI
-          </button>
+          <div className="fault-actions">
+            {FAULTS.map(({ cmd, label }) => (
+              <button
+                key={cmd}
+                type="button"
+                className="fault-btn"
+                aria-pressed={connected && (cmd === "kill_ai" ? aiFaultActive : Boolean(activeFaults[cmd]))}
+                disabled={!connected}
+                onClick={() => sendFault(cmd)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             className="fault-btn reset"
@@ -266,6 +268,7 @@ export function App() {
         <MonitorColumn
           src="qnx"
           title="QNX 8.0"
+          replay={mode === "replay"}
           stale={staleSources.qnx}
           summary={summaries.qnx}
           buffers={buffersRef.current.qnx}
@@ -274,6 +277,7 @@ export function App() {
         <MonitorColumn
           src="linux"
           title="Stock Linux"
+          replay={mode === "replay"}
           stale={staleSources.linux}
           summary={summaries.linux}
           buffers={buffersRef.current.linux}

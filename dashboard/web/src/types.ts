@@ -14,6 +14,7 @@ export interface TelemetryPacket {
   phase: number[];
   lateness_us_p99: number;
   deadline_misses: number;
+  deadline_miss_times_s?: number[];
   ai: {
     label: string;
     conf: number;
@@ -44,5 +45,6 @@ export interface RollingBuffers {
   pAw: (number | null)[];
   flow: (number | null)[];
   vol: (number | null)[];
+  missTimes: number[];
   lastPacketT: number | null;
 }

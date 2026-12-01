@@ -141,3 +141,16 @@ Read `AGENTS.md` and `docs/architecture.md` first.
    class quota with many near-identical consecutive breaths, which lowers diversity and inflates test scores.
 4. **Follow-up B:** add `docs/dataset-card.md` with the counts per split and class, the regime mixture, and known
    limitations (synthetic, single-compartment). Judges like honesty.
+
+**Follow-up report (Sol)**
+
+- `colab/make_dataset.py` now defaults to four retained windows per `(case_id, label)`. `--max-per-case-class`
+  accepts positive integers and records the selected cap in shard metadata. Only valid retained windows count
+  toward the limit. Split assignment and class quotas continue to use the existing case-based rules.
+- `tests/test_make_dataset.py` passed all four tests. It checks the default and a cap of two in saved shards, the
+  cap's independence across labels and cases, split isolation, unique retained windows and invalid CLI values.
+  A 500-window CPU smoke run produced 400 train, 50 validation and 50 test windows, at 20% per class in each
+  split. Inspection found a maximum of four windows per `(case_id, label)` in each split.
+- `docs/dataset-card.md` records the original 50k smoke counts, sampling regimes, fixed normalization, label
+  rules and simulator limitations. The original smoke dataset predates the cap.
+- Follow-up implementation and verification are complete. **Opus round-1 audit returned SHIP** for the T-004 follow-ups, and both optional cleanups (removing duplicate validation in `colab/make_dataset.py:main()` and clarifying active expiration + first-4 chronological retention in `docs/dataset-card.md`) were applied and verified via `pytest`.
