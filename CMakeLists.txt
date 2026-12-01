@@ -67,3 +67,12 @@ add_test(NAME supervisor_restart COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/t
 add_test(NAME supervisor_backup COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_supervisor_backup.sh"
     $<TARGET_FILE:supervisor> $<TARGET_FILE:supervisor_worker>)
 set_tests_properties(lungd_smoke supervisor_restart supervisor_backup PROPERTIES TIMEOUT 10)
+
+if(student_export)
+    add_executable(aid qnx/aid/aid.c)
+    target_include_directories(aid PRIVATE colab/export qnx/supervisor)
+    target_link_libraries(aid PRIVATE bg_core)
+    add_test(NAME aid_supervised COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aid.sh"
+        $<TARGET_FILE:supervisor> $<TARGET_FILE:aid>)
+    set_tests_properties(aid_supervised PROPERTIES TIMEOUT 10)
+endif()
