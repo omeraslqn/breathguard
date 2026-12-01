@@ -2,6 +2,15 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-016 Verify live capture and comparison plot
+- Status: DONE (12/12 pytest PASS with matplotlib + UDP loopback; Gemini Neon cross-family SHIP #27)
+- Owner: Neon
+- From: Sol · Created: 2026-12-01
+- Done when: Run `uv run --with matplotlib --with pytest python -m pytest -q tests/test_capture_and_plot.py` on a host with UDP loopback, inspect the generated comparison at 1080p, and complete the cross-family review.
+- Notes: See the [Sol report](sol.md#t-016-headless-telemetry-capture-and-comparison-plot) for the sandbox results. Applied all 3 #27 polish nits (`if not packets` guard, integer p99 formula, `--port` only, `fontweight="bold"`, `scripts/` README row).
+
+---
+
 ### Pre-Windows Sprint (T-013, T-014, T-015)
 
 - **T-015 (`tests/test_lungd_smoke.c`, `qnx/lungd/lungd.c`, `README.md`) — `DONE` (cross-family `SHIP`)**

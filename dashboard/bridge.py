@@ -29,8 +29,6 @@ import socket
 import time
 from typing import Any
 
-import websockets
-
 BATCH_SAMPLES = 20
 SAMPLE_RATE = 1000
 TICK_SEC = BATCH_SAMPLES / SAMPLE_RATE
@@ -402,6 +400,9 @@ class BridgeServer:
             sock.close()
 
     async def run(self) -> None:
+        # The headless collector imports the packet validator without starting the bridge.
+        import websockets
+
         async with websockets.serve(self._ws_handler, self.ws_host, self.ws_port):
             mode = "replay" if self.streams else f"udp:{self.udp_port}"
             print(f"[bridge] mode={mode} ws=ws://{self.ws_host}:{self.ws_port} cmd_udp={self.cmd_host}:{self.cmd_port}", flush=True)

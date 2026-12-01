@@ -2,6 +2,23 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-016 Headless telemetry capture and comparison plot
+- Status: DONE (Gemini Neon cross-family SHIP)
+- Owner: Sol (Neon verified + applied #27 polish)
+- From: Ömer · Created: 2026-12-01
+- Goal: Capture live QNX and stock Linux telemetry and render a comparison for the README and video.
+- Done when: The capture and fault cleanup pass over UDP loopback, the plot renders a 1920×1080 PNG, and a cross-family reviewer returns SHIP.
+
+**Report:** Added `scripts/capture_telemetry.py`, `scripts/plot_comparison.py`, and `tests/test_capture_and_plot.py`.
+Updated `README.md` with the measurement workflow and `requirements.txt` with Matplotlib. The collector reuses
+validation in `dashboard/bridge.py`, which now imports `websockets` when the server starts. The collector and chart
+use the demo's reported rolling p99 values. The chart marks the first confirmed fault event per run.
+
+- Python regression run passed 18 tests and 20 subtests. Four tests skipped (two UDP cases, PNG generation and CUDA), and the existing UDP/WebSocket relay test was deselected. The capture loop passed a separate simulated-transport check for JSONL output, fault scheduling and `clear`.
+- The sandbox denied UDP binds. Matplotlib was absent, and fetching it from PyPI failed on DNS. PNG rendering and visual verification are pending. See the [Neon handoff](neon.md#t-016-verify-live-capture-and-comparison-plot).
+
+---
+
 ### T-007 Teacher/student training and int8 export (after T-004)
 - Status: DONE (gate met under D-010)
 - Owner: Sol (Codex quota hit before verification; Neon completed T4 smoke, tuning & verification; Opus audited)
