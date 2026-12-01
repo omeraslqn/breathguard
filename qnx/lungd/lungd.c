@@ -1,16 +1,19 @@
+#ifdef __QNX__
 #define _POSIX_C_SOURCE 200809L
-#include "plant.h"
-#include "bg_qnx.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #ifdef __QNX__
+#include "plant.h"
+#include "bg_qnx.h"
+
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <pthread.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/iofunc.h>
 #include <sys/dispatch.h>

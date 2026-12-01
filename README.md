@@ -24,14 +24,14 @@ flowchart LR
     subgraph CPU1["CPU 1: real-time"]
         lungd["lungd, prio 60"]
         ctrl["ctrl, prio 59"]
-        lungd -->|"sample: shm + pulse"| ctrl
-        ctrl -->|"command: shm"| lungd
+        lungd -->|"sample k: shm + pulse"| ctrl
+        ctrl -->|"command k+1: shm"| lungd
     end
     subgraph CPU0["CPU 0: everything else"]
         lung["/dev/lung resmgr"]
         aid["aid, SCHED_SPORADIC"]
         sup["supervisor"]
-        tel["telemetry"]
+        tel["telemetryd"]
     end
     lungd --> lung
     sup -.->|"restarts"| aid
@@ -69,31 +69,34 @@ integer reference bit for bit on 32 parity vectors.
 
 ### Inference latency
 
-One `bg_nn_classify` call, 10,000 calls per run, default scheduler, no real-time priority. See
+One `bg_nn_classify` call (`bg_nn_bench`) on 32 prequantized fixture windows, 10,000 calls per run, default scheduler,
+no real-time priority (classification only, excluding input quantization). See
 [docs/measurements.md](docs/measurements.md) for method and reproduction.
 
 | Platform | Compiler | Median | Observed max |
 | --- | --- | ---: | ---: |
-| macOS 27.2.1, arm64 | Apple Clang 21.0.0, `-O2` | 24,917 ns | 145,833 ns |
-| Ubuntu 24.04, x86_64 (Colab CPU VM) | GCC 13.3.0, `-O2` | 442,482 ns | 2,766,502 ns |
+| macOS 27.2.1, arm64 (initial) | Apple Clang 21.0.0, `-O2` | 25,000 ns | 758,166 ns |
+| macOS 27.2.1, arm64 (verify) | Apple Clang 21.0.0, `-O2 -Wpedantic` | 24,917 ns | 145,833 ns |
+| Ubuntu 24.04, x86_64 (Colab CPU VM) | GCC 13.3.0, `-O2 -Wpedantic` | 442,482 ns | 2,766,502 ns |
 
 These are not QNX numbers. The x86_64 maximum exceeds the 1 ms inference target, so the QNX measurement is still
 owed (T-001). Ventilation does not depend on it, because `aid` is advisory.
 
 ### QNX 8.0 vs stock Linux under stress
 
-Same code, same load, one guest at a time. Each cell is *late or missing control commands* out of scheduled 1 ms
-cycles. The protocol is in [docs/architecture-review.md](docs/architecture-review.md).
+Same code, same load, one guest at a time on Windows x86-64 QEMU. All stress-test runs are pending the Windows
+QNX 8.0 target run (T-001). Each cell is *late or missing control commands* out of scheduled 1 ms cycles, following
+the protocol in [docs/architecture-review.md](docs/architecture-review.md).
 
 | Condition | QNX 8.0 | Stock Linux |
 | --- | --- | --- |
-| Idle | Pending Windows QNX 8.0 run (T-001) | Pending Windows QNX 8.0 run (T-001) |
-| CPU hog on the shared core | Pending Windows QNX 8.0 run (T-001) | Pending Windows QNX 8.0 run (T-001) |
-| AI process stalled | Pending Windows QNX 8.0 run (T-001) | Pending Windows QNX 8.0 run (T-001) |
-| AI process killed and restarted | Pending Windows QNX 8.0 run (T-001) | Pending Windows QNX 8.0 run (T-001) |
+| Idle | Pending (T-001) | Pending (T-001) |
+| CPU hog on the shared core | Pending (T-001) | Pending (T-001) |
+| AI process stalled | Pending (T-001) | Pending (T-001) |
+| AI process killed and restarted | Pending (T-001) | Pending (T-001) |
 
-For scale, a 60 s run of the same loop on macOS, a non-real-time OS, woke 182 of 60,000 ticks at least 1 ms late
-(max 13.8 ms). See [docs/measurements.md](docs/measurements.md).
+For scale, a 60 s run of the single-process 1 kHz timer loop (`bg_rt_demo`) on macOS, a non-real-time OS, woke
+182 of 60,000 ticks at least 1 ms late (max 13.8 ms). See [docs/measurements.md](docs/measurements.md).
 
 ## Quick start
 
@@ -123,8 +126,8 @@ make dashboard-replay
 **QNX 8.0 cross-compile.** From a shell with the QNX SDP 8.0 environment loaded (`qnxsdp-env.sh` or `.bat`):
 
 ```sh
-cmake -S . -B build-qnx -G Ninja -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
-cmake --build build-qnx
+cmake -S . -B build/qnx -G Ninja -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
+cmake --build build/qnx
 ```
 
 Copy the binaries to a two-vCPU QNX guest and follow [qnx/README.md](qnx/README.md).

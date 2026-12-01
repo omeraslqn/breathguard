@@ -62,13 +62,16 @@ int main(void)
         err = bg_exchange_map(name, false, &ctrl_view);
         shm_unlink(name);
     }
-    if (!err) {
-        err = test_plant(plant_view, ctrl_view);
-        bg_exchange_unmap(ctrl_view);
+    if (err) {
+        if (plant_view)
+            bg_exchange_unmap(plant_view);
+        fprintf(stderr, "test_lungd_smoke: exchange setup failed: %s\n", strerror(err));
+        return 1;
     }
-    if (plant_view)
-        bg_exchange_unmap(plant_view);
-    if (err)
-        fprintf(stderr, "test_lungd_smoke: check %d failed\n", err);
-    return err ? 1 : 0;
+    int failed = test_plant(plant_view, ctrl_view);
+    bg_exchange_unmap(ctrl_view);
+    bg_exchange_unmap(plant_view);
+    if (failed)
+        fprintf(stderr, "test_lungd_smoke: check %d failed\n", failed);
+    return failed ? 1 : 0;
 }
