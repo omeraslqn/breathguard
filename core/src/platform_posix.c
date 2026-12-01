@@ -32,7 +32,7 @@ int bg_clock_now_ns(const bg_clock *clock, uint64_t *now_ns)
     (void)clock;
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
-        return errno;
+        return errno ? errno : EIO;
     *now_ns = (uint64_t)ts.tv_sec * NS_PER_SEC + (uint64_t)ts.tv_nsec;
 #endif
     return 0;
@@ -52,7 +52,7 @@ int bg_timer_start(bg_timer *timer, uint64_t period_ns)
     int err = bg_clock_init(&timer->clock);
     if (err)
         return err;
-    uint64_t now;
+    uint64_t now = 0;
     err = bg_clock_now_ns(&timer->clock, &now);
     if (err)
         return err;
@@ -64,7 +64,7 @@ int bg_timer_start(bg_timer *timer, uint64_t period_ns)
 
 int bg_timer_wait(bg_timer *timer, uint64_t *lateness_ns)
 {
-    uint64_t now;
+    uint64_t now = 0;
     int err;
 #ifdef __APPLE__
     for (;;) {
@@ -75,7 +75,7 @@ int bg_timer_wait(bg_timer *timer, uint64_t *lateness_ns)
             break;
         struct timespec remaining = to_timespec(timer->deadline_ns - now);
         if (nanosleep(&remaining, NULL) < 0 && errno != EINTR)
-            return errno;
+            return errno ? errno : EIO;
     }
 #else
     struct timespec deadline = to_timespec(timer->deadline_ns);
