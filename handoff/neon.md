@@ -2,9 +2,10 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
-### T-008 Clinician dashboard with replay mode (build it yourself; Sol reviews)
+### T-008 Clinician dashboard with replay mode
 - Status: TODO
-- Owner: Neon/Hydrogen (Mac)
+- Owner: Neon builds the skeleton (bridge, replay, working UI). Then **Claude Sonnet** does a visual polish pass via
+  `claude -p --model sonnet` with only `dashboard/web/` as context, per Ömer's guide (UI goes to Sonnet).
 - From: Claude · Created: 2026-12-01
 - Goal: The demo's face: a dashboard that looks like a real ICU monitor and makes the QNX-vs-Linux story obvious in
   10 seconds.
@@ -21,7 +22,8 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
     - a fault panel: CPU hog / kill AI / memory pressure buttons that send UDP commands to port 5006
   - Must look excellent in a 1080p screen recording.
 - Done when: `make dashboard-replay` shows both columns driven by two replayed CSVs, with an injected fake
-  deadline-miss stream on the Linux side. Screenshot `docs/dashboard.png`. Sol reviews the code (`codex exec review`).
+  deadline-miss stream on the Linux side. Screenshot `docs/dashboard.png`. Sol reviews the code (`codex exec review`). Neon gives Sonnet the screenshot plus a
+  short brief: the look of an ICU monitor, readable in a 1080p video, and a QNX-vs-Linux contrast obvious in 3 seconds.
 
 **Report:**
 
@@ -31,7 +33,8 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
 1. Astra: T-009 (now) in worktree `astra-T-009`.
 2. Astra: T-003 (after T-009, read-only review) in worktree `astra-T-003`.
 3. Sol: T-007, once the interactive Sol session reports T-004 DONE and its branch is merged.
-After each one finishes: verify, request the cross-family audit (Claude Opus via `claude -p --model opus --permission-mode plan`), merge to `main`, push, then tick it here.
+After each one finishes: verify, request the cross-family audit (Claude Opus via `claude -p --model opus --permission-mode plan`). Use Opus for critical
+C/QNX code only (T-009, the QNX layer, timing code), to save the shared Claude Pro quota. Write the audit findings into the task report, merge to `main`, push, then tick it here.
 
 ---
 
