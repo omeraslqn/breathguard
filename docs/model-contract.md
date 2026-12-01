@@ -9,7 +9,7 @@
   5. `linear(32→5)` → logits in `sim.lung.LABELS` order
   - About 8.3k parameters, under 10 KB as int8.
 - **Quantization:**
-  - Weights: symmetric per-output-channel int8.
+  - Weights: symmetric per-output-channel int8 for the three convolution layers, and symmetric shared per-tensor int8 for the final `linear(32→5)` layer (`fc_w`), because `bg_nn.c` outputs raw `int32_t` logits with no output requantizer and argmax requires equal logit units across all 5 classes.
   - Activations: per-tensor int8 with zero-point 0 after each ReLU, since outputs are non-negative.
   - Bias: int32.
   - Each convolution output is `clamp(round_half_away(sat32(acc + b) * M / 2^s), 0, 127)`.

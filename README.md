@@ -11,6 +11,8 @@ cannot make that guarantee, and we measure the difference.
 
 Status: in development for the [QNX Global Hackathon](https://qnx.devpost.com/), Robotics & Medical category.
 
+**Current model status (`D-010`):** `colab/export/student_v1.h` (`9,272 B` total, `8,373` params) is distilled and exported from the 50k Colab Tesla T4 smoke dataset (`int8` test macro-F1 **`0.9108`**, float–int8 argmax agreement **`98.12%`** vs original `99%` goal; the 1M-breath A100 run was skipped for this hackathon).
+
 ## Repository map
 
 | Path | Contents |

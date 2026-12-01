@@ -107,3 +107,11 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
   submission with Ömer's approval.
 - **Why:** Satisfies QNX Global Hackathon / Devpost open-source license rules without exposing work-in-progress early.
 - **By:** Ömer
+
+## D-010 · 2026-12-01 · Skip A100 run; accept T4 smoke gate (>= 98.0% agreement, >= 0.90 int8 F1)
+- **Decision:** Skip the Colab A100 1M-breath training run for this hackathon (superseding that clause of `D-004`).
+  Set the `T-007` acceptance gate to float–int8 argmax agreement `>= 98.0%` and `int8_student` macro-F1 `>= 0.90`.
+  Accept Run 4 (`98.12%` agreement, `0.9108` int8 macro-F1 on the 50k T4 smoke split).
+- **Why:** Run 4 exceeded the macro-F1 target (`0.9108`) with 9.3 KB int8 footprint and bit-exact C parity (`ctest`
+  `2/2`), and avoiding A100 preserves compute units while keeping focus on QNX real-time proof and dashboard polish.
+- **By:** Ömer

@@ -77,7 +77,7 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
 ### DISPATCH QUEUE (Neon runs these with codex exec per AGENTS.md "Orchestration")
 - [x] 1. Astra: T-009 (merged to `main`: Apple Clang 21 & GNU GCC 13.3 `-Wpedantic -Werror` verified, Opus `SHIP`).
 - [x] 2. Astra: T-003 (merged to `main`: `docs/architecture-review.md` verified, Neon 5-question `SHIP`).
-- [ ] 3. Sol: T-007 (in progress in `sol-T-007` after T-004 merge).
+- [x] 3. Sol: T-007 (merged to `main` under D-010: Run 4 T4 smoke `0.9108` int8 F1 / `98.12%` float-int8 agreement, `ctest` 2/2 & `pytest` 6/6, Opus round-2 `SHIP`).
 After each one finishes: verify, request the cross-family audit (Claude Opus via `claude -p --model opus --permission-mode plan`). Use Opus for critical
 C/QNX code only (T-009, the QNX layer, timing code), to save the shared Claude Pro quota. Write the audit findings into the task report, merge to `main`, push, then tick it here.
 
