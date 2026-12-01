@@ -115,3 +115,11 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
 - **Why:** Run 4 exceeded the macro-F1 target (`0.9108`) with 9.3 KB int8 footprint and bit-exact C parity (`ctest`
   `2/2`), and avoiding A100 preserves compute units while keeping focus on QNX real-time proof and dashboard polish.
 - **By:** Ömer
+
+## D-012 · 2026-12-01 · Claude model priority: Antigravity built-in Claude first, Claude Code CLI as fallback
+- **Decision:** Whenever Claude is needed (reviews, UI, refactors), use **Antigravity's built-in Claude Opus and Claude
+  Sonnet** models first (Google AI Pro quota), and fall back to **Claude Code CLI** (`claude -p --model opus / sonnet`)
+  only after those built-in limits are exhausted (updating the CLI clause of `D-009`). The cross-family review rule
+  (`Codex ↔ Claude`) remains unchanged.
+- **Why:** Preserves Claude Pro quota shared between Claude Code CLI and claude.ai chat.
+- **By:** Ömer
