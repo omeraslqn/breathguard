@@ -4,7 +4,7 @@ Read `AGENTS.md`, `docs/architecture.md` and `docs/decisions.md` first. Astra ge
 ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 
 ### T-005 Portable C11 core: lung model and ventilator controller (Mac now, QNX later)
-- Status: TODO (can start now; does not need QNX)
+- Status: DONE
 - Owner: Astra (Neon verifies on the Mac; Claude Opus audits read-only)
 - From: Claude · Created: 2026-12-01
 - Goal: An OS-independent C11 core that later drops into QNX processes unchanged.
@@ -47,6 +47,12 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
   Windows host.
 
 **Report:**
+
+- Ported the 1 kHz lung step and pressure-control state machine, including prior-sample flow triggering and the reference's active-expiration order. Added caller-owned state, borrowed effort schedules, the POSIX timer, and a lock-free single-producer/single-consumer telemetry queue.
+- Added `core/include/{bg_lung,bg_ctrl,bg_platform}.h`, `core/src/{bg_lung,bg_ctrl,platform_posix,bg_sim_cli,bg_rt_demo}.c`, `CMakeLists.txt`, `tests/test_parity.py`, and `docs/measurements.md`. Updated this card.
+- All three CMake targets built without warnings on macOS arm64 with Apple clang 21.0.0. All 3 parity tests passed (12,000 samples each). Normal, double-trigger and delayed-cycling cases used seeds 17, 1 and 2 respectively. Every waveform met the strict max absolute error threshold of 1e-9, and all breath start/end indices matched. A separate smoke check passed for queue full/empty handling and FIFO order across wraparound.
+- The 60 s macOS run recorded 60,000 ticks. Wake-up lateness was 208,458 ns at p50, 286,416 ns at p99 and 13,764,083 ns maximum, with 182 ticks at least 1 ms late. The reproduction commands and overrun definition are in `docs/measurements.md`.
+- No open specification questions. Neon owns independent verification and Claude Opus owns the read-only audit.
 
 ---
 
