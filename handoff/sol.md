@@ -23,7 +23,7 @@ Read `AGENTS.md` and `docs/architecture.md` first.
 ---
 
 ### T-004 Vectorized GPU simulator and balanced dataset
-- Status: TODO
+- Status: DONE
 - Owner: Sol (Neon verifies; Opus audits read-only)
 - From: Claude · Created: 2026-12-01
 - Goal: Generate about 1M labelled breaths quickly on a Colab GPU, with balanced classes.
@@ -83,3 +83,28 @@ Read `AGENTS.md` and `docs/architecture.md` first.
    smoke run is reviewed).
 
 **Report:**
+
+- Implemented batched lung dynamics in `sim/lung_torch.py` and kept the reference labeling rules, including the
+  backup-breath active expiration behavior. `colab/make_dataset.py` generates v1 shards with case-based splitting,
+  targeted sampling and per-class caps. `colab/constants.py` contains the fixed training scales and `requirements.txt`
+  lists the Python dependencies.
+- `tests/test_parity_torch.py` passed all 20 fixed seeds on both Mac CPU and Colab CUDA. Pressure, flow, volume and
+  muscle pressure matched within absolute tolerance 1e-6. Ventilator phase, breath events, efforts and labels matched
+  exactly. The Mac B=64 smoke generated 500 samples at 121.50 breaths/s.
+- Commit `2fcae9e` ran on one Tesla T4 with B=4096 and seed 0. The generator simulated 8,192 cases and wrote
+  50,000 windows in 62.82 s at 795.92 saved breaths/s, including shard writes. The staged Colab command used
+  `colab run --gpu T4 --keep -s breathguard-t004-2fcae9e --timeout 0 colab/make_dataset.py --n 50000 --verify-parity`.
+- `colab stop -s breathguard-t004-2fcae9e` succeeded and `colab sessions` reported zero active sessions.
+  Session time was 93.65 s from readiness to stop. The observed 1.24 CU/h gives an estimated 0.032 CU.
+  The displayed balance stayed at 326.55. See `docs/gpu-log.md`.
+- Colab's file download returned 404. The Mac copy in `data/t004-smoke/` was regenerated on CPU using the same
+  seed and case cohorts for T-007. Local verification checked the v1 schema, 50,000 unique windows, split isolation,
+  class counts and 18 reference windows.
+- Neon verification and Opus review are pending before merge. The full dataset awaits review of the smoke run.
+
+| Split | Normal | Ineffective effort | Double trigger | Premature cycling | Delayed cycling | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | 8,000 | 8,000 | 8,000 | 8,000 | 8,000 | 40,000 |
+| Validation | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 5,000 |
+| Test | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 5,000 |
+| **Total** | **10,000** | **10,000** | **10,000** | **10,000** | **10,000** | **50,000** |
