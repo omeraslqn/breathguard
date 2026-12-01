@@ -10,6 +10,8 @@ whether or not that network is running.
 
 ![BreathGuard Dashboard](docs/dashboard.png)
 
+*Illustrative dashboard replay using simulated Linux timing (not measured benchmark data). [15 s UI interaction clip](docs/dashboard-demo.mp4)*
+
 Status: in development for the [QNX Global Hackathon](https://qnx.devpost.com/), Robotics & Medical category.
 Numbers below are measured, and cells that still need a measurement say so.
 
@@ -85,8 +87,9 @@ owed (T-001). Ventilation does not depend on it, because `aid` is advisory.
 ### QNX 8.0 vs stock Linux under stress
 
 Same code, same load, one guest at a time on Windows x86-64 QEMU. All stress-test runs are pending the Windows
-QNX 8.0 target run (T-001). Each cell is *late or missing control commands* out of scheduled 1 ms cycles, following
-the protocol in [docs/architecture-review.md](docs/architecture-review.md).
+QNX 8.0 target run (T-001). Each cell in this table is *late or missing valve control commands* out of scheduled 1 ms
+cycles from the native split path (`lungd` + `ctrl` + `/dev/lung`), kept distinct from single-process timer wake-ups
+below; see [docs/architecture-review.md](docs/architecture-review.md) and [qnx/README.md](qnx/README.md).
 
 | Condition | QNX 8.0 | Stock Linux |
 | --- | --- | --- |
@@ -98,11 +101,13 @@ the protocol in [docs/architecture-review.md](docs/architecture-review.md).
 For scale, a 60 s run of the single-process 1 kHz timer loop (`bg_rt_demo`) on macOS, a non-real-time OS, woke
 182 of 60,000 ticks at least 1 ms late (max 13.8 ms). See [docs/measurements.md](docs/measurements.md).
 
-### Capture and compare live timing
+### Capture and compare live timing (`bg_live_demo`)
 
-Start the collector on the recording host, then start `bg_live_demo` on QNX with
-`--src qnx --host <recorder-ip> --port 5005 --fault-bind 0.0.0.0`. Keep the demo running until the collector
-exits so it can receive the final `clear` command. Repeat on stock Linux with `--src linux --fault-bind 0.0.0.0`,
+`bg_live_demo` streams live Telemetry v1 packets and counts **timer wake-ups ≥ 1 ms late** on its 1 kHz loop (and its
+dashboard `kill_ai` command simulates an in-process inference pause, `ai_paused_sim`; real worker `SIGKILL` recovery
+uses `supervisor` + `aid` in [qnx/README.md](qnx/README.md)). Start the collector on the recording host, then start
+`bg_live_demo` on QNX with `--src qnx --host <recorder-ip> --port 5005 --fault-bind 0.0.0.0`. Keep the demo running
+until the collector exits so it can receive the final `clear` command. Repeat on stock Linux with `--src linux --fault-bind 0.0.0.0`,
 using the same seed, run length and fault schedule. Set `qnx_ip` and `linux_ip` on the recording
 host to the respective demo hosts' IPv4 addresses.
 
