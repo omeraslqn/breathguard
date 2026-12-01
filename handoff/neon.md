@@ -2,6 +2,39 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-008 Clinician dashboard with replay mode (build it yourself; Sol reviews)
+- Status: TODO
+- Owner: Neon/Hydrogen (Mac)
+- From: Claude · Created: 2026-12-01
+- Goal: The demo's face: a dashboard that looks like a real ICU monitor and makes the QNX-vs-Linux story obvious in
+  10 seconds.
+- Spec:
+  - **Telemetry v1:** UDP JSON lines on port 5005, one packet every 20 ms:
+    `{"src":"qnx"|"linux","t":..,"p_aw":[..],"flow":[..],"vol":[..],"phase":[..],"lateness_us_p99":..,"deadline_misses":..,"ai":{"label":..,"conf":..,"inference_us":..},"events":[..]}`.
+    The arrays hold the last 20 samples at 1 kHz.
+  - **Python bridge** `dashboard/bridge.py`: UDP to WebSocket. It also has a `--replay <csv>` mode that streams
+    `bg_sim_cli` output, so you can build the whole UI now on the Mac.
+  - **Web UI** `dashboard/web/`: Vite + React + uPlot, dark theme, 60 fps. Layout:
+    - two side-by-side columns, "QNX 8.0" and "Linux", each with pressure, flow and volume scrolling waveforms
+    - a giant **DEADLINE MISSES** counter per side, red when > 0
+    - an AI alert chip showing the asynchrony type and confidence
+    - a fault panel: CPU hog / kill AI / memory pressure buttons that send UDP commands to port 5006
+  - Must look excellent in a 1080p screen recording.
+- Done when: `make dashboard-replay` shows both columns driven by two replayed CSVs, with an injected fake
+  deadline-miss stream on the Linux side. Screenshot `docs/dashboard.png`. Sol reviews the code (`codex exec review`).
+
+**Report:**
+
+---
+
+### DISPATCH QUEUE (Neon runs these with codex exec per AGENTS.md "Orchestration")
+1. Astra: T-009 (now) in worktree `astra-T-009`.
+2. Astra: T-003 (after T-009, read-only review) in worktree `astra-T-003`.
+3. Sol: T-007, once the interactive Sol session reports T-004 DONE and its branch is merged.
+After each one finishes: verify, request the cross-family audit (Claude Opus via `claude -p --model opus --permission-mode plan`), merge to `main`, push, then tick it here.
+
+---
+
 ### T-001a QNX feature research, desk study only (Mac, now)
 - Status: DONE
 - Owner: Neon (Mac)

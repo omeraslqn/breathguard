@@ -1,0 +1,21 @@
+# Student model contract v1 (fixed so training (T-007) and C inference (T-009) can proceed in parallel)
+
+- **Input:** `x[4][300]` float. Channels are `p_aw/40`, `flow/2`, `vol/1`, `phase`, at 100 Hz over a 3 s window (dataset contract v1).
+- **Architecture (student):**
+  1. `conv1d(4→16, k=7, stride=2, pad=3)` + ReLU → 150
+  2. `conv1d(16→32, k=5, stride=2, pad=2)` + ReLU → 75
+  3. `conv1d(32→32, k=5, stride=2, pad=2)` + ReLU → 38
+  4. global average pool over time → 32
+  5. `linear(32→5)` → logits in `sim.lung.LABELS` order
+  - About 8.3k parameters, under 10 KB as int8.
+- **Quantization:**
+  - Weights: symmetric per-output-channel int8.
+  - Activations: per-tensor int8 with zero-point 0 after each ReLU, since outputs are non-negative.
+  - Bias: int32.
+  - Requantization: int32 accumulate, multiply by a fixed-point multiplier (int32 M, right shift n), round half away from zero, saturate to int8.
+  - The global average pool works on int32 sums divided by 38 with the same rounding rule.
+  - Logits stay int32. The predicted class is the argmax, ties going to the lowest index.
+- **Export format:** `colab/export/student_v1.h`, C arrays: `w1`, `b1`, `m1`, `s1`, …, `fc_w`, `fc_b`, plus the input quantization
+  scale. It also includes 32 test vectors (`int8` inputs and the expected int32 logits) produced by a bit-exact Python
+  reference of the integer path.
+- **Teacher:** free choice, larger, trained on an A100. The student is distilled from the teacher with soft targets (T=4) plus hard labels.
