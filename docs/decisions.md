@@ -33,3 +33,19 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
 - **Decision:** All agents coordinate through `handoff/`, `docs/decisions.md` and GitHub Issues in this repo.
 - **Why:** Different tools can't talk to each other directly. Files are persistent, auditable and cheap on quota.
 - **By:** Ömer + Claude
+
+## D-006 · 2026-12-01 · Host split: Mac now, Windows for QNX later
+- **Decision:**
+  - The QNX SDP 8.0 host is the **Windows desktop** (x86_64). The SDP does not support macOS or Apple Silicon.
+  - No Raspberry Pi will be bought. The QNX target is QEMU on Windows.
+  - The Linux twin runs in a Linux VM on the same Windows PC.
+  - Until Ömer is back at the Windows PC, everything else is built on the **Mac**: simulator, dataset, training
+    (Colab CLI is Linux/macOS only), dashboard, and a **portable C11/POSIX core** that is compiled and unit-tested
+    on macOS with clang.
+- **Why:** QNX is POSIX, so most of the C core (lung model, controller, int8 inference) is OS-agnostic. Only the
+  QNX-specific layer (resource manager, message passing, partitions, supervision) needs the SDP. This keeps the Mac
+  days productive.
+- **Consequences:**
+  - The C core must sit behind a thin platform layer: `platform_posix.c` for macOS and Linux, `platform_qnx.c` for QNX.
+  - The timing claims we disclose will be "QNX on QEMU vs Linux VM on the same x86 host".
+- **By:** Ömer + Claude

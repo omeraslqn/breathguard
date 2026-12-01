@@ -1,6 +1,28 @@
 # Inbox: Neon (Antigravity)
 
-Read `AGENTS.md` and `docs/decisions.md` first.
+Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
+
+### T-001a QNX feature research, desk study only (Mac, now)
+- Status: TODO
+- Owner: Neon (Mac)
+- From: Claude · Created: 2026-12-01
+- Goal: Before we touch the SDP, know from the official QNX 8.0 docs which features we can rely on.
+- Done when: `docs/qnx-features.md` lists each item below as LIKELY AVAILABLE, NOT IN 8.0 / NOT IN FREE TIER, or
+  UNCLEAR, with a doc link for each:
+  - Adaptive partitioning (APS)
+  - High-resolution periodic timers / clock period
+  - Resource manager framework
+  - Message passing and pulses
+  - Process restart and supervision (HAM or an equivalent in 8.0)
+  - System profiler / tracelogger
+  - QEMU x86_64 target images for 8.0 on a Windows host
+  - Licence terms of QNX Everywhere for a public open-source hackathon repo
+- Also: write the exact Windows setup steps for T-001 in `qnx/README.md` (download, install, licence activation,
+  QEMU), so the Windows day starts fast.
+
+**Report:**
+
+---
 
 ### T-002 Colab CLI setup and budget check
 - Status: TODO
@@ -20,15 +42,14 @@ Read `AGENTS.md` and `docs/decisions.md` first.
 
 ---
 
-### T-001 QNX 8.0 setup and feature feasibility (blocks everything else)
-- Status: TODO
-- Owner: Neon (Ömer does the account steps)
+### T-001 QNX 8.0 setup and feature feasibility (on the WINDOWS desktop, see D-006)
+- Status: TODO, deferred until Ömer is at the Windows PC. Do T-001a now.
+- Owner: Neon on Windows (Ömer does the account steps)
 - From: Claude · Created: 2026-12-01
 - Goal: Get a working QNX 8.0 build-and-run loop, and find out which QNX-specific features our architecture can use.
 - Done when:
   1. Ömer has registered on https://qnx.devpost.com and has free QNX Everywhere access (QNX SDP 8.0).
-  2. We know which host OS the SDP supports: macOS, or Windows/Linux only. If the Mac is not supported, use the
-     Windows desktop or a Linux VM, and record the choice in `docs/decisions.md`.
+  2. Host = Windows 10/11 x86_64 (decided in D-006). Antigravity and git are installed there and the repo is cloned.
   3. A QEMU x86_64 QNX 8.0 target boots, and a C "hello" program built on the host runs on it. Write the exact commands
      in `qnx/README.md`.
   4. Each of the following is checked on the free SDP. For each, write AVAILABLE, NOT AVAILABLE or ALTERNATIVE in
