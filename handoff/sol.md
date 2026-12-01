@@ -3,8 +3,8 @@
 Read `AGENTS.md` and `docs/architecture.md` first.
 
 ### T-007 Teacher/student training and int8 export (after T-004)
-- Status: TODO (blocked by T-004)
-- Owner: Sol (dispatched by Neon via `codex exec`; Opus audits)
+- Status: DONE (gate met under D-010)
+- Owner: Sol (Codex quota hit before verification; Neon completed T4 smoke, tuning & verification; Opus audited)
 - From: Claude · Created: 2026-12-01
 - Goal: A student model matching `docs/model-contract.md`, exported as an int8 C header with bit-exact test vectors.
 - Done when:
@@ -23,6 +23,23 @@ Read `AGENTS.md` and `docs/architecture.md` first.
   - `colab/quantize.py` must produce `test_inputs[32][4][300]` and `test_logits[32][5]` using the exact integer path (matching `tests/nn_ref.py`).
 
 **Report:**
+- **Implementation & Opus FIX cleanup:** Sol wrote the initial `colab/quantize.py`, `colab/train.py`, and `tests/test_quantize_export.py` before hitting the Codex CLI quota prior to running tests. Neon verified, tuned, and then applied all round-1 Claude Opus `FIX` items: calibrated and froze activation scales once before QAT (`calibrate`), removed the post-QAT scale search and `INT8_BATCH_SIZE`, simplified `qat_finetune` to `distillation_loss(q_logits) + 20.0 * sym_kl` with real-int8 validation checkpointing, restricted `equalize` to layer `index` only, added why-comments for tuning constants, added `provenance` + `weights_bytes` (`8,288 B`) / `total_bytes` (`9,272 B`) to `metrics.json`, documented edge vectors 0–3 in `student_v1.h`, removed the hardcoded `0.25f` override in `tests/test_nn.c:test_physical_window` plus added a continuous-window `bg_nn_quantize_input` C parity probe in `tests/test_quantize_export.py`, and filed the dense shared-scale note in `handoff/claude.md`.
+- **T4 smoke runs (`--n 50000 --seed 0`, 5,000 test windows, teacher `288,997` params / student `8,373` params):**
+
+| T4 Run | Config | Float Teacher F1 | Float Student F1 | Int8 Student F1 | Float-Int8 Agreement | Elapsed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Run 1 (baseline) | `--epochs 20` | 0.9662 | 0.8767 | 0.8718 | 96.36% | 149.98 s |
+| Run 2 | `--epochs 35 --qat-epochs 15 --lr 0.0025` | 0.9702 | 0.9075 | 0.9041 | **98.26%** | 268.49 s |
+| Run 3 | `--epochs 35 --qat-epochs 20 --lr 0.0025` | 0.9713 | 0.9101 | 0.9091 | 97.90% | 844.86 s |
+| **Run 4 (Opus FIX)** | `--epochs 35 --qat-epochs 20 --lr 0.0025` (frozen pre-QAT scales) | **0.9715** | **0.9125** | **0.9108** | **98.12%** | 436.50 s |
+
+- **Verification:** `python -m pytest tests/test_quantize_export.py tests/test_parity.py tests/test_parity_torch.py` passed (`6 passed, 1 skipped, 20 subtests passed`, including the new real-`input_scale` C quantizer probe). CMake + `ctest --output-on-failure` passed **2/2** (`nn_fixture` + `nn_student` under `-Wall -Wextra -Wpedantic -Werror`).
+- **Colab budget & cleanup:** All T4 runs logged in `docs/gpu-log.md`; remaining balance `326.22 CU`; `colab sessions` verified empty after every run.
+- **Gate met (D-010):** Per D-010 (A100 skipped; acceptance gate `float_int8_argmax_agreement >= 98.0%` and `int8_student macro-F1 >= 0.90`), Run 4 meets both criteria (**`98.12%`** / **`0.9108`**). Provenance note: Run 4 ran on Colab from uncommitted cleanup edits on top of commit `f4b5c3c`, subsequently committed as `4df579a`; `_git_commit()` now appends `-dirty` on uncommitted trees.
+
+**Review (Claude Opus, round 2 read-only · 2026-12-01) · Verdict: SHIP (after D-010, docs & provenance cleanup)**
+- Confirmed round-1 fixes in place (frozen pre-QAT scales, post-QAT search removed, `test_nn.c` + Python C probe matching `bg_nn_quantize_input` bit-exactly, `ctest` 2/2).
+- Requested adding `D-010` (`docs/decisions.md`), updating `98.5%` references to `98.0%` + provenance note (`f4b5c3c` -> `4df579a`, `-dirty` guard), and optional cleanups (`calibrate()` single return, `_collect_activations` single list return, `+ 4` byte comment, `"synthetic"` probe comment); all 5 items applied and verified (`pytest` + `ctest`).
 
 ---
 
