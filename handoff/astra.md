@@ -3,6 +3,53 @@
 Read `AGENTS.md`, `docs/architecture.md` and `docs/decisions.md` first. Astra gets strict specs only. If a spec is
 ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 
+### T-012 Supervisor observes and records lungd backup entry
+
+- Status: TODO
+- Owner: Astra
+- From: Opus T-011 audit (C4) · Created: 2026-12-01
+- Goal: Make the plant's transition to timed backup visible in the supervisor log.
+- Done when: Stopping ctrl produces one supervisor event identifying lungd backup entry and the observed plant tick. Repeated reads during the same outage produce no duplicate events. The plant continues stepping independently.
+- Notes: Pre-READY non-126 crash recovery currently respawns every 10 ms without backoff (acceptable for demo; note or leave as intended). Also deferred from T-011 Opus round-2 audit: move `lungd --self-test` out into `tests/` and replace hard-coded pulse priority 59 in `bg_pulse_send` with a named constant.
+
+---
+
+### T-011 Prepare the QNX 8.0 runtime layer on Mac
+
+- Status: DONE (Opus round-2 SHIP)
+- Owner: Astra
+- From: Ömer · Created: 2026-12-01
+- Goal: Prepare the two-vCPU x86_64 guest build, plant and AI supervision for Windows target verification.
+- Done when:
+  - The host C11 build is warning-free under `-Wall -Wextra -Wpedantic -Werror`. The named-memory smoke test passes on an unrestricted host.
+  - The plant and ctrl peer match `bg_lung_step` over all 36,000 T-005 ticks with maximum waveform error below 1e-9 and identical breath boundaries. Losing commands mid-inspiration preserves phase and pressure and admits zero extra flow-triggered breaths.
+  - The supervisor terminates on a pre-READY setup exit and recovers a fresh result after a worker kill, a stalled job and a post-READY exit 126.
+  - The QNX build exposes separate `ctrl` and `lungd` binaries. Each locks memory and pre-touches its RT thread's stack before the control loop. The guest guide covers startup and verification.
+
+**Report — initial implementation**
+
+- Added `core/include/bg_qnx.h`, `core/src/platform_qnx.c` and `bg_exchange.c`. Native timer, pulse and scheduling calls are under `#ifdef __QNX__`. Each thread checks its policy, priority and both CPU masks. Host builds link `platform_posix.c` and return `ENOTSUP` for native hooks. Both builds use the same mapped SPSC slots and the queue extracted into `bg_queue.c`.
+- Updated `bg_platform.h` and `bg_lung.{h,c}` for native timer state and an explicit plant command. Added `qnx/lungd/` with a controller peer, latched timed backup, and a QNX-only read-only resource manager on CPU 0. Its snapshot copies remain independent of the 1 kHz plant on CPU 1.
+- Added `qnx/supervisor/`, the x86_64 toolchain and CMake targets. The portable supervisor polls every 10 ms, reaps and replaces workers, rejects old generations, and reports time to readiness and a fresh result. Defaults allow 2 s for startup and 100 ms for an outstanding job.
+- Mac arm64, Apple Clang 21.0.0: `cmake -S . -B build` and `cmake --build build --clean-first --parallel` succeeded with zero warnings under `-std=c11 -Wall -Wextra -Wpedantic -Werror`. `ctest --test-dir build --output-on-failure` reported **4/4 passed**, also **4/4** with ASan and UBSan. The sandbox denied named `shm_open` creation, so the host smoke exercised two shared mappings of a temporary file. The supervisor smoke reaped two workers across a kill and a stall and accepted generation three.
+- All three simulator parity cases passed. A separate replay through the split command and sample slots matched the same Python waveform tolerance and breath boundaries over 36,000 samples. An external worker run also checked crash recovery, stale-result rejection and child cleanup on supervisor shutdown.
+- Neon owns the Opus audit and commit. The native qcc build, kernel behavior and timing measurements await Windows/QEMU. Build and guest run commands are in the [QNX guide](../qnx/README.md#t-011-plant-and-supervisor).
+
+**Opus round-1 audit and fixes · 2026-12-01**
+
+Opus returned **FIX**. The review called for a reproducible parity test, correct handling of worker exit 126, memory locking before arming, a separate controller executable and clearer guest instructions. Supervisor observation of backup entry is tracked in T-012.
+
+- Added `tests/test_boundary_parity.c` to CTest. The production plant, controller peer and SPSC slots matched all five numeric fields and every phase in normal-17, double_trigger-1 and delayed_cycling-2. Each ran for 12,000 ticks with maximum absolute error 0. A fourth run removed commands during a patient-triggered pressure rise and checked the remaining pressure ramp, cycle end and next timed breath despite above-threshold expiratory flow.
+- Moved fault injection into `tests/test_supervisor.sh` and `tests/supervisor_worker.c`. The supervisor now accounts for buffered READY on exit and reserves fatal status 126 for setup. The driver observed the kill, stall, post-READY exit, reaps and fresh generation-four result. A missing worker terminated supervision during setup.
+- Split portable slots into `bg_exchange.h` and the peer into `qnx/ctrl/`. Removed the descriptor mapping API, temporary-file fallback and host stub assertions. The QNX setup in both RT threads now requires successful memory locking and a 16 KiB stack pre-touch. Updated the snapshot units, pulse-pool and runmask comments, waveform-gap semantics and guest instructions.
+- Apple Clang 21.0.0 built every host target with zero warnings under the required C11 flags. In Codex's sandbox, CTest passed 4 of 5 (`lungd_smoke` hit `EPERM` on `shm_open`). The parity CTest used in-memory slots. The other four CTests also passed with ASan and UBSan. All three Python T-005 parity tests passed. Native locking, scheduling and timing await the Windows/QNX guest.
+- **Neon unrestricted verification (2026-12-01):** Outside the sandbox on macOS arm64 (Apple Clang 21.0.0, `-std=c11 -Wall -Wextra -Wpedantic -Werror`), clean out-of-tree CMake build + `ctest --output-on-failure` passed **5/5** (`nn_fixture`, `nn_student`, `lungd_smoke` using real named `shm_open`, `boundary_parity`, `supervisor_restart`) in 0.80 s, and `pytest tests/test_parity.py` passed **3/3**.
+
+**Review (Claude Opus, round-2 read-only · 2026-12-01) · Verdict: SHIP**
+- Confirmed C1 (`tests/test_boundary_parity.c` + latched backup), C2 (buffered READY read + exit 126 setup gate + production loop stripped of test hooks), C3 (`mlockall` + 16 KiB stack pre-touch), SPSC `shm_open` without tmpfile fallback, and `/dev/lung` units (`p_aw_cmH2O`, `flow_Lps`). Applied commit-time items: removed unused `Threads::Threads` from `ctrl`/`supervisor`/`test_boundary_parity`, added `Notes:` to `T-012`, and recorded unrestricted CTest 5/5 above.
+
+---
+
 ### T-009 Portable int8 inference engine in C (parallel with T-007)
 - Status: DONE
 - Owner: Astra (dispatched by Neon via `codex exec`; Opus audits)

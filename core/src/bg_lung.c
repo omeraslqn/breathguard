@@ -28,8 +28,8 @@ static double muscle_pressure(bg_lung *lung, double t, double amplitude)
     return 0.0;
 }
 
-bg_sample bg_lung_step(bg_lung *lung, bg_ctrl *ctrl,
-                       const bg_patient *patient, const bg_ventilator *vent)
+bg_sample bg_lung_apply(bg_lung *lung, bg_command cmd,
+                        const bg_patient *patient, const bg_ventilator *vent)
 {
     const double dt = 1.0 / BG_SAMPLE_HZ;
     double t = (double)lung->tick * dt;
@@ -37,10 +37,9 @@ bg_sample bg_lung_step(bg_lung *lung, bg_ctrl *ctrl,
     while (lung->neural_index < lung->count && t >= lung->efforts[lung->neural_index].end)
         ++lung->neural_index;
     bool neural = lung->neural_index < lung->count && t >= lung->efforts[lung->neural_index].onset;
-    if (ctrl->inspiratory && !neural && pm < 0.2 * patient->pmus_max)
+    if (lung->sample.inspiratory && !neural && pm < 0.2 * patient->pmus_max)
         pm -= patient->active_exp;
 
-    bg_command cmd = bg_ctrl_step(ctrl, vent, t, lung->tick ? &lung->sample : NULL);
     double vol = lung->sample.vol;
     double flow = ((cmd.target - vent->peep) + pm - vol / patient->compliance) / patient->resistance;
     lung->sample = (bg_sample){
@@ -49,4 +48,12 @@ bg_sample bg_lung_step(bg_lung *lung, bg_ctrl *ctrl,
     };
     ++lung->tick;
     return lung->sample;
+}
+
+bg_sample bg_lung_step(bg_lung *lung, bg_ctrl *ctrl,
+                       const bg_patient *patient, const bg_ventilator *vent)
+{
+    double t = (double)lung->tick * (1.0 / BG_SAMPLE_HZ);
+    bg_command cmd = bg_ctrl_step(ctrl, vent, t, lung->tick ? &lung->sample : NULL);
+    return bg_lung_apply(lung, cmd, patient, vent);
 }
