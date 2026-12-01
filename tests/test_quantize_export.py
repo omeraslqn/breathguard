@@ -48,6 +48,7 @@ class QuantizeExportTest(unittest.TestCase):
             src.mkdir()
             shutil.copy2(ROOT / "CMakeLists.txt", src)
             shutil.copytree(ROOT / "core", src / "core")
+            shutil.copytree(ROOT / "qnx", src / "qnx")
             shutil.copytree(ROOT / "tests", src / "tests", ignore=shutil.ignore_patterns("__pycache__"))
             export = src / "colab" / "export"
             metrics = {"test_samples": len(windows)}
