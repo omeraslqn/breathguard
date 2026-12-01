@@ -41,10 +41,8 @@ export interface ColumnSummary {
 
 export interface RollingBuffers {
   t: number[];
-  pAw: number[];
-  flow: number[];
-  vol: number[];
+  pAw: (number | null)[];
+  flow: (number | null)[];
+  vol: (number | null)[];
   lastPacketT: number | null;
-  wrapOffset: number;
-  sampleCounter: number;
 }

@@ -124,13 +124,20 @@ h2 {
   gap: 16px;
   padding: 24px;
   background: var(--surface);
-  border: 1.5px solid transparent;
   border-radius: 16px;
+}
+
+.col-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   transition: opacity 200ms ease-out;
 }
 
-/* Frozen or disconnected source must not look live. */
-.column.stale {
+/* Dim frozen telemetry while keeping the source title and stale status clear. */
+.col-body.stale {
   opacity: 0.45;
 }
 
@@ -144,6 +151,12 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.col-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
 }
 
 .misses {

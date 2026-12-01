@@ -10,7 +10,7 @@ interface WaveformChartProps {
   digits: number;
   latestValue: number | undefined;
   showTimeAxis?: boolean;
-  getData: () => [number[], number[]];
+  getData: () => [number[], (number | null)[]];
   registerUpdater: (src: SourceId, fn: () => void) => () => void;
 }
 
@@ -61,6 +61,7 @@ export function WaveformChart({
         {
           stroke: "#0A84FF",
           width: 1.5,
+          spanGaps: false,
           points: { show: false },
         },
       ],

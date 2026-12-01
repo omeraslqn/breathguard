@@ -35,13 +35,13 @@ def test_replay_stream_schema_wrap_and_faults(tmp_path: Path) -> None:
     qnx = bridge.ReplayStream(csv_path, "qnx", linux_fault_after=0.05)
     linux = bridge.ReplayStream(csv_path, "linux", linux_fault_after=0.05)
 
-    # Run past two 120-sample CSV wraps to verify timestamps and labels stay consistent.
     for _ in range(15):
         qp = qnx.next_packet()
         lp = linux.next_packet()
 
     assert qp["src"] == "qnx"
     assert qp["mode"] == "replay"
+    assert qp["t"] == 0.299
     assert lp["src"] == "linux"
     assert qp["ai"]["label"] == "normal"
     for pkt in (qp, lp):
@@ -71,6 +71,24 @@ def test_replay_stream_schema_wrap_and_faults(tmp_path: Path) -> None:
     assert lp3["ai"]["status"] == "online"
 
 
+def test_standalone_replay_wrap_matches_across_laps(tmp_path: Path) -> None:
+    # 120 rows == 6 packets per lap; no .labels.json sidecar.
+    csv_path = tmp_path / "standalone.csv"
+    lines = ["t,p_aw,flow,vol,pmus,phase\n"]
+    for i in range(120):
+        t = i * 0.001
+        phase = 1 if i < 90 else 0
+        lines.append(f"{t:.3f},{17.0 if phase else 5.0},0.4,0.3,9.0,{phase}\n")
+    csv_path.write_text("".join(lines))
+
+    stream = bridge.ReplayStream(csv_path, "qnx")
+    lap1 = [stream.next_packet() for _ in range(6)]
+    lap2 = [stream.next_packet() for _ in range(6)]
+    for p1, p2 in zip(lap1, lap2):
+        assert p1["p_aw"] == p2["p_aw"]
+        assert p1["ai"]["label"] == p2["ai"]["label"]
+
+
 def test_validation_rejects_malformed_inputs() -> None:
     assert bridge.validate_command({"cmd": "cpu_hog"}) == {"cmd": "cpu_hog"}
     assert bridge.validate_command({"cmd": None}) is None
@@ -91,9 +109,11 @@ def test_validation_rejects_malformed_inputs() -> None:
     }
     assert bridge.validate_telemetry_packet(valid_pkt) is not None
     assert bridge.validate_telemetry_packet(None) is None
+    assert bridge.validate_telemetry_packet({"src": []}) is None
     assert bridge.validate_telemetry_packet({"src": "qnx"}) is None
-    bad_len = dict(valid_pkt, flow=[0.0])
-    assert bridge.validate_telemetry_packet(bad_len) is None
+    assert bridge.validate_telemetry_packet(dict(valid_pkt, flow=[0.0] * 19)) is None
+    assert bridge.validate_telemetry_packet(dict(valid_pkt, lateness_us_p99=float("nan"))) is None
+    assert bridge.validate_telemetry_packet(dict(valid_pkt, phase=[2] * 20)) is None
 
 
 def test_udp_and_ws_relay() -> None:
@@ -132,8 +152,8 @@ def test_udp_and_ws_relay() -> None:
                     "ai": {"label": "normal", "conf": 0.99, "inference_us": 210},
                     "events": [],
                 }
-                # Send malformed packets first; only valid pkt should arrive.
-                tx.sendto(b'null\n{"src":"qnx"}\n', ("127.0.0.1", udp_port))
+                # Malformed datagrams including unhashable src=[] must not break the UDP loop.
+                tx.sendto(b'null\n{"src":[]}\n{"src":"qnx"}\n', ("127.0.0.1", udp_port))
                 tx.sendto((json.dumps(pkt) + "\n").encode("utf-8"), ("127.0.0.1", udp_port))
                 tx.close()
 
@@ -141,7 +161,6 @@ def test_udp_and_ws_relay() -> None:
                 assert received["src"] == "qnx"
                 assert received["deadline_misses"] == 0
 
-                # Invalid cmd is dropped; valid cmd reaches UDP 5006.
                 await ws.send(json.dumps({"cmd": None}))
                 await ws.send(json.dumps({"cmd": "cpu_hog"}))
                 loop = asyncio.get_running_loop()

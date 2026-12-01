@@ -14,6 +14,8 @@ const MAX_POINTS = 1000; // 10 s at 100 Hz display decimation
 const DECIMATE = 10;
 const STALE_MS = 1500;
 const SUMMARY_INTERVAL_MS = 100;
+const RESTART_JUMP_S = 1.0;
+const GAP_THRESHOLD_S = 0.035;
 const WS_URL = import.meta.env.VITE_BRIDGE_WS || "ws://127.0.0.1:8765";
 
 const PERSISTENT_FAULTS: { cmd: FaultCommand; label: string }[] = [
@@ -22,32 +24,43 @@ const PERSISTENT_FAULTS: { cmd: FaultCommand; label: string }[] = [
 ];
 
 function makeBuffers(): RollingBuffers {
-  return { t: [], pAw: [], flow: [], vol: [], lastPacketT: null, wrapOffset: 0, sampleCounter: 0 };
+  return { t: [], pAw: [], flow: [], vol: [], lastPacketT: null };
 }
 
 function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null {
   const n = Math.min(pkt.p_aw.length, pkt.flow.length, pkt.vol.length);
-  if (n === 0) return null;
+  if (n === 0 || !Number.isFinite(pkt.t)) return null;
 
-  // Preserve real packet timestamps and gaps while keeping time monotonic across wraps.
-  if (buf.lastPacketT !== null && pkt.t < buf.lastPacketT) {
-    buf.wrapOffset += buf.lastPacketT + 0.02 - pkt.t;
-  }
-  buf.lastPacketT = pkt.t;
-  const batchEnd = pkt.t + buf.wrapOffset;
-
-  for (let i = 0; i < n; i += 1) {
-    if (buf.sampleCounter % DECIMATE === 0) {
-      const sampleT = batchEnd - (n - 1 - i) * 0.001;
-      buf.t.push(sampleT);
-      buf.pAw.push(pkt.p_aw[i]);
-      buf.flow.push(pkt.flow[i]);
-      buf.vol.push(pkt.vol[i]);
+  if (buf.lastPacketT !== null && pkt.t <= buf.lastPacketT) {
+    if (buf.lastPacketT - pkt.t > RESTART_JUMP_S) {
+      // Explicit source restart: clear old timeline so axes stay monotonic.
+      buf.t.length = 0;
+      buf.pAw.length = 0;
+      buf.flow.length = 0;
+      buf.vol.length = 0;
+    } else {
+      // Discard duplicate or slightly out-of-order batch.
+      return null;
     }
-    buf.sampleCounter += 1;
+  } else if (buf.lastPacketT !== null && pkt.t - buf.lastPacketT > GAP_THRESHOLD_S) {
+    buf.t.push(buf.lastPacketT + 0.01);
+    buf.pAw.push(null);
+    buf.flow.push(null);
+    buf.vol.push(null);
   }
 
-  const cutoff = batchEnd - 10.5;
+  buf.lastPacketT = pkt.t;
+
+  // pkt.t is the timestamp of the final sample in this 1 kHz batch.
+  for (let i = 0; i < n; i += DECIMATE) {
+    const sampleT = pkt.t - (n - 1 - i) * 0.001;
+    buf.t.push(sampleT);
+    buf.pAw.push(pkt.p_aw[i]);
+    buf.flow.push(pkt.flow[i]);
+    buf.vol.push(pkt.vol[i]);
+  }
+
+  const cutoff = pkt.t - 10.5;
   while (buf.t.length > MAX_POINTS || (buf.t.length > 0 && buf.t[0] < cutoff)) {
     buf.t.shift();
     buf.pAw.shift();
@@ -171,9 +184,9 @@ export function App() {
         const prev = pendingSummariesRef.current[pkt.src];
         pendingSummariesRef.current[pkt.src] = nextSummary;
 
+        const alertTransition = !prev || (prev.deadlineMisses === 0) !== (nextSummary.deadlineMisses === 0);
         const urgent =
-          !prev ||
-          prev.deadlineMisses !== nextSummary.deadlineMisses ||
+          alertTransition ||
           prev.aiLabel !== nextSummary.aiLabel ||
           prev.aiStatus !== nextSummary.aiStatus;
         if (urgent || now - lastSummaryFlushRef.current[pkt.src] >= SUMMARY_INTERVAL_MS) {

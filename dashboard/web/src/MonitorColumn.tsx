@@ -30,23 +30,36 @@ function AiStatus({ summary }: { summary: ColumnSummary | null }) {
 export function MonitorColumn({ src, title, stale, summary, buffers, registerUpdater }: MonitorColumnProps) {
   const hasMisses = (summary?.deadlineMisses ?? 0) > 0;
 
-  const getPressure = useCallback((): [number[], number[]] => [buffers.t, buffers.pAw], [buffers]);
-  const getFlow = useCallback((): [number[], number[]] => [buffers.t, buffers.flow], [buffers]);
-  const getVol = useCallback((): [number[], number[]] => [buffers.t, buffers.vol], [buffers]);
+  const getPressure = useCallback(
+    (): [number[], (number | null)[]] => [buffers.t, buffers.pAw],
+    [buffers],
+  );
+  const getFlow = useCallback(
+    (): [number[], (number | null)[]] => [buffers.t, buffers.flow],
+    [buffers],
+  );
+  const getVol = useCallback(
+    (): [number[], (number | null)[]] => [buffers.t, buffers.vol],
+    [buffers],
+  );
 
   return (
-    <section className={`column ${stale ? "stale" : ""}`} data-src={src}>
+    <section className="column" data-src={src}>
       <div className="col-header">
         <div className="col-title-group">
-          <h2>{title}</h2>
-          <div className="caption">
-            p99 lateness {summary ? summary.latenessUsP99.toLocaleString("en-US") : "—"} µs
-            {stale && summary ? " · stale" : ""}
+          <div className="col-title-row">
+            <h2>{title}</h2>
+            {stale && summary && <span className="caption">stale</span>}
           </div>
-          <AiStatus summary={summary} />
+          <div className={`col-body ${stale ? "stale" : ""}`}>
+            <div className="caption">
+              p99 lateness {summary ? summary.latenessUsP99.toLocaleString("en-US") : "—"} µs
+            </div>
+            <AiStatus summary={summary} />
+          </div>
         </div>
 
-        <div className={`misses ${hasMisses ? "alert" : ""}`}>
+        <div className={`misses ${hasMisses ? "alert" : ""} ${stale ? "stale" : ""}`}>
           <div className="miss-value">
             {summary ? summary.deadlineMisses.toLocaleString("en-US") : "—"}
           </div>
@@ -54,37 +67,39 @@ export function MonitorColumn({ src, title, stale, summary, buffers, registerUpd
         </div>
       </div>
 
-      <WaveformChart
-        src={src}
-        label="Airway pressure"
-        unit="cmH₂O"
-        digits={1}
-        yRange={PRESSURE_RANGE}
-        latestValue={summary?.latest.pAw}
-        getData={getPressure}
-        registerUpdater={registerUpdater}
-      />
-      <WaveformChart
-        src={src}
-        label="Flow"
-        unit="L/s"
-        digits={2}
-        yRange={FLOW_RANGE}
-        latestValue={summary?.latest.flow}
-        getData={getFlow}
-        registerUpdater={registerUpdater}
-      />
-      <WaveformChart
-        src={src}
-        label="Volume"
-        unit="L"
-        digits={2}
-        yRange={VOLUME_RANGE}
-        latestValue={summary?.latest.vol}
-        showTimeAxis
-        getData={getVol}
-        registerUpdater={registerUpdater}
-      />
+      <div className={`col-body ${stale ? "stale" : ""}`}>
+        <WaveformChart
+          src={src}
+          label="Airway pressure"
+          unit="cmH₂O"
+          digits={1}
+          yRange={PRESSURE_RANGE}
+          latestValue={summary?.latest.pAw}
+          getData={getPressure}
+          registerUpdater={registerUpdater}
+        />
+        <WaveformChart
+          src={src}
+          label="Flow"
+          unit="L/s"
+          digits={2}
+          yRange={FLOW_RANGE}
+          latestValue={summary?.latest.flow}
+          getData={getFlow}
+          registerUpdater={registerUpdater}
+        />
+        <WaveformChart
+          src={src}
+          label="Volume"
+          unit="L"
+          digits={2}
+          yRange={VOLUME_RANGE}
+          latestValue={summary?.latest.vol}
+          showTimeAxis
+          getData={getVol}
+          registerUpdater={registerUpdater}
+        />
+      </div>
     </section>
   );
 }

@@ -3,7 +3,7 @@
 Telemetry v1 (UDP port 5005, 20 ms packets, 20 samples @ 1 kHz):
 {
   "src": "qnx" | "linux",
-  "t": float,
+  "t": float,          # timestamp of the last sample in the 20-sample batch (s)
   "p_aw": [float x 20],
   "flow": [float x 20],
   "vol": [float x 20],
@@ -12,7 +12,7 @@ Telemetry v1 (UDP port 5005, 20 ms packets, 20 samples @ 1 kHz):
   "deadline_misses": int,
   "ai": {"label": str, "conf": float, "inference_us": int, "status": str},
   "events": [str],
-  "mode": "live" | "replay"  # optional metadata for UI honesty
+  "mode": "live" | "replay"
 }
 """
 from __future__ import annotations
@@ -35,47 +35,48 @@ VALID_SRCS = frozenset({"qnx", "linux"})
 VALID_CMDS = frozenset({"cpu_hog", "kill_ai", "mem_pressure", "clear"})
 
 
+def _is_finite_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
 def validate_telemetry_packet(obj: Any) -> dict[str, Any] | None:
-    """Validate incoming Telemetry v1 JSON object; return normalized dict or None."""
+    """Validate incoming Telemetry v1 JSON object without raising; return dict or None."""
     if not isinstance(obj, dict):
         return None
-    if obj.get("src") not in VALID_SRCS:
+    src = obj.get("src")
+    if not isinstance(src, str) or src not in VALID_SRCS:
         return None
-    t = obj.get("t")
-    if not isinstance(t, (int, float)) or isinstance(t, bool) or not math.isfinite(t):
+    if not _is_finite_number(obj.get("t")):
         return None
-    arrays = {}
-    length: int | None = None
+
     for key in ("p_aw", "flow", "vol"):
         arr = obj.get(key)
-        if not isinstance(arr, list) or len(arr) == 0:
+        if not isinstance(arr, list) or len(arr) != BATCH_SAMPLES:
             return None
-        if length is None:
-            length = len(arr)
-        elif len(arr) != length:
+        if not all(_is_finite_number(v) for v in arr):
             return None
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in arr):
-            return None
-        arrays[key] = arr
+
     phase = obj.get("phase")
-    if not isinstance(phase, list) or len(phase) != length:
+    if not isinstance(phase, list) or len(phase) != BATCH_SAMPLES:
         return None
-    if not all(isinstance(v, int) and not isinstance(v, bool) for v in phase):
+    if not all(isinstance(v, int) and not isinstance(v, bool) and v in (0, 1) for v in phase):
         return None
 
     lateness = obj.get("lateness_us_p99")
     misses = obj.get("deadline_misses")
     ai = obj.get("ai")
     events = obj.get("events")
-    if not isinstance(lateness, (int, float)) or isinstance(lateness, bool):
+    if not _is_finite_number(lateness) or lateness < 0:
         return None
     if not isinstance(misses, int) or isinstance(misses, bool) or misses < 0:
         return None
     if not isinstance(ai, dict) or not isinstance(ai.get("label"), str):
         return None
-    if not isinstance(ai.get("conf"), (int, float)) or isinstance(ai.get("conf"), bool):
+    conf = ai.get("conf")
+    inf_us = ai.get("inference_us")
+    if not _is_finite_number(conf) or not (0.0 <= conf <= 1.0):
         return None
-    if not isinstance(ai.get("inference_us"), (int, float)) or isinstance(ai.get("inference_us"), bool):
+    if not _is_finite_number(inf_us) or inf_us < 0:
         return None
     if not isinstance(events, list) or not all(isinstance(e, str) for e in events):
         return None
@@ -107,7 +108,6 @@ class ReplayStream:
         self.last_phase = 0
         self.insp_start_t: float | None = None
         self.breath_pmus_peak = 0.0
-        self.breath_count = 0
         self.ai_label = "normal"
         self.ai_conf = 0.96
         self.ai_restarting_until = 0.0
@@ -170,7 +170,6 @@ class ReplayStream:
         return None
 
     def _update_ai_on_cycle(self, insp_dur: float, pmus_peak: float) -> None:
-        self.breath_count += 1
         if insp_dur < 0.72:
             self.ai_label, self.ai_conf = "normal", 0.96
         elif insp_dur > 1.15:
@@ -185,13 +184,14 @@ class ReplayStream:
         flow: list[float] = []
         vol: list[float] = []
         phase: list[int] = []
-        packet_t = self.elapsed
 
         for _ in range(BATCH_SAMPLES):
             if self.idx == 0:
                 self.insp_start_t = None
                 self.breath_pmus_peak = 0.0
                 self.last_phase = 0
+                self.ai_label = "normal"
+                self.ai_conf = 0.96
             t_raw, p, fl, v, pmus, ph = self.rows[self.idx]
             self.idx = (self.idx + 1) % len(self.rows)
 
@@ -216,6 +216,8 @@ class ReplayStream:
             vol.append(round(v, 4))
             phase.append(ph)
 
+        # Stamp packet with the timestamp of its final sample (19 ms after batch start).
+        batch_end_t = round(self.elapsed + TICK_SEC - 0.001, 3)
         self.elapsed += TICK_SEC
         step_idx = int(round(self.elapsed / TICK_SEC))
 
@@ -248,7 +250,7 @@ class ReplayStream:
         return {
             "src": self.src,
             "mode": "replay",
-            "t": round(packet_t, 3),
+            "t": batch_end_t,
             "p_aw": p_aw,
             "flow": flow,
             "vol": vol,
