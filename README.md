@@ -101,8 +101,8 @@ For scale, a 60 s run of the single-process 1 kHz timer loop (`bg_rt_demo`) on m
 ### Capture and compare live timing
 
 Start the collector on the recording host, then start `bg_live_demo` on QNX with
-`--src qnx --host <recorder-ip> --port 5005`. Keep the demo running until the collector
-exits so it can receive the final `clear` command. Repeat on stock Linux with `--src linux`,
+`--src qnx --host <recorder-ip> --port 5005 --fault-bind 0.0.0.0`. Keep the demo running until the collector
+exits so it can receive the final `clear` command. Repeat on stock Linux with `--src linux --fault-bind 0.0.0.0`,
 using the same seed, run length and fault schedule. Set `qnx_ip` and `linux_ip` on the recording
 host to the respective demo hosts' IPv4 addresses.
 

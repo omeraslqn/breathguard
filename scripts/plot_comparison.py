@@ -30,6 +30,7 @@ FAULT_EVENTS = {
     "cpu_hog_started": "CPU hog",
     "mem_pressure_started": "Memory pressure",
     "ai_killed": "AI interruption",
+    "ai_paused_sim": "AI pause (sim)",
 }
 
 
