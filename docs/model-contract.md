@@ -12,10 +12,22 @@
   - Weights: symmetric per-output-channel int8.
   - Activations: per-tensor int8 with zero-point 0 after each ReLU, since outputs are non-negative.
   - Bias: int32.
-  - Requantization: int32 accumulate, multiply by a fixed-point multiplier (int32 M, right shift n), round half away from zero, saturate to int8.
+  - Each convolution output is `clamp(round_half_away(sat32(acc + b) * M / 2^s), 0, 127)`.
+    `acc` is the dot product. Add the channel bias `b` and saturate to the signed int32 range before multiplying in int64.
+    `M` is a plain `int32_t` multiplier and `0 <= s <= 63`. TFLite Q31 fixed-point encoding does not apply.
+    Division by the power of two rounds to nearest, with halfway values rounded away from zero.
   - The global average pool works on int32 sums divided by 38 with the same rounding rule.
   - Logits stay int32. The predicted class is the argmax, ties going to the lowest index.
 - **Export format:** `colab/export/student_v1.h`, C arrays: `w1`, `b1`, `m1`, `s1`, …, `fc_w`, `fc_b`, plus the input quantization
   scale. It also includes 32 test vectors (`int8` inputs and the expected int32 logits) produced by a bit-exact Python
   reference of the integer path.
 - **Teacher:** free choice, larger, trained on an A100. The student is distilled from the teacher with soft targets (T=4) plus hard labels.
+
+### C export layout
+
+The T-007 header can use `tests/nn_fixture.h` as its declaration template. Each `wN` is
+`int8_t[output][input][tap]`. Each `bN`, `mN`, and `sN` is `int32_t[output]`.
+The dense layer uses `int8_t fc_w[5][32]` and `int32_t fc_b[5]`.
+The remaining symbols are `float input_scale` (normalized units per count),
+`int8_t test_inputs[32][4][300]`, and `int32_t test_logits[32][5]`.
+Define the data as `static const`. CTest picks up the header at `colab/export/student_v1.h` on build.

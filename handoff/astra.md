@@ -4,7 +4,7 @@ Read `AGENTS.md`, `docs/architecture.md` and `docs/decisions.md` first. Astra ge
 ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 
 ### T-009 Portable int8 inference engine in C (parallel with T-007)
-- Status: TODO
+- Status: DONE
 - Owner: Astra (dispatched by Neon via `codex exec`; Opus audits)
 - From: Claude · Created: 2026-12-01
 - Goal: Bit-exact C implementation of the integer path in `docs/model-contract.md`, with bounded execution time.
@@ -23,6 +23,24 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
   - Builds warning-free with **GCC and Clang** (`-Werror`). qcc is GCC-based.
 
 **Report:**
+
+- Implemented `bg_nn_classify` and `bg_nn_quantize_input` in `core/include/bg_nn.h` and `core/src/bg_nn.c`. Classification uses fixed v1 loop bounds, per-call scratch, integer convolutions, rounded average pooling and lowest-index argmax. Float operations are confined to the physical-input quantizer.
+- Added the seeded NumPy reference, generated fixture, export adapter, C parity test and 10,000-call benchmark under `tests/`. Updated CMake and documented the T-007 array declarations in `docs/model-contract.md`. A rebuild detected a fixture copy at the export path and ran both CTests in a temporary source tree. The trained T-007 header is pending.
+- Apple Clang 21.0.0 built every target with `-std=c11 -Wall -Wextra -Werror`. All 160 logits and all 32 predictions matched exactly. Quantization, clipping and tie checks passed, including under AddressSanitizer and UndefinedBehaviorSanitizer. The three existing simulator parity cases passed. Regenerating the fixture reproduced it byte for byte.
+- The macOS arm64 run measured 25,000 ns median and 758,166 ns observed maximum. Commands and measurement scope are in `docs/measurements.md`.
+
+**Opus audit fixes**
+
+- Documented the exact convolution formula, plain int32 multiplier and shift range in `docs/model-contract.md` and `core/include/bg_nn.h`. The header also documents the C11 casts for mutable input windows and the classifier's stack use. Public function signatures are unchanged.
+- Made the convolution input const and named the layer dimensions, stride, padding and row pitches in `core/src/bg_nn.c`.
+- Isolated the quantizer test from the tie test in `tests/test_nn.c`. A mutable physical window now passes through quantization and classification, with all five logits and the class checked against the reference.
+- Enabled CTest directly and added `-Wpedantic` in `CMakeLists.txt`. Removed the vector-count macro from `tests/nn_vectors.h` and used array sizes in the test and `tests/bg_nn_bench.c`. Updated `docs/measurements.md` to explain the original timing spread and removed the checksum sentence.
+- Apple Clang 21 built every target with `-std=c11 -Wall -Wextra -Wpedantic -Werror`. CTest passed all 32 fixture vectors and the mutable-window test. A temporary fixture copy at the student export path triggered reconfiguration and both tests passed. The macOS benchmark completed 10,000 calls with a 29,458 ns median and a 105,041 ns observed maximum.
+
+**Neon verification & Opus audit (2026-12-01):**
+
+- Neon verified `-std=c11 -Wall -Wextra -Wpedantic -Werror` on **Apple Clang 21.0.0** (`ctest nn_fixture`: 1/1 passed; `pytest tests/test_parity.py`: 3/3 passed; `bg_nn_bench`: 24,917 ns median, 145,833 ns max) and on **GNU GCC 13.3.0** (Ubuntu 24.04 CPU Colab VM, session terminated afterwards: CMake build + `ctest` passed; `bg_nn_bench`: 442,482 ns median, 2,766,502 ns max).
+- **Claude Opus** re-audited commit `952a672` (`--permission-mode plan`) and returned **Verdict: SHIP** (all 5 prior FIX items resolved; zero blocking issues). Merged `astra/T-009` to `main`.
 
 ---
 
