@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -54,7 +55,7 @@ static int parse_u64(const char *text, uint64_t min, uint64_t max, uint64_t *val
  * physical units (cmH2O, L/s, L, phase), replayed in a loop. */
 static int open_windows(const char *path, int *fd, uint64_t *count)
 {
-    int f = open(path, O_RDONLY);
+    int f = open(path, O_RDONLY | O_NONBLOCK);
     if (f == -1)
         return errno;
     struct stat st;
@@ -109,6 +110,14 @@ static int emit(uint64_t generation, uint64_t breath, enum bg_worker_event event
  * from now rather than bursting to catch up. */
 static int wait_release(const bg_clock *clock, uint64_t *release, uint64_t period_ns)
 {
+    /* A stop between checking the flag and sleeping must wake the wait. */
+    sigset_t stop_signals, previous_mask;
+    sigemptyset(&stop_signals);
+    sigaddset(&stop_signals, SIGTERM);
+    sigaddset(&stop_signals, SIGINT);
+    if (sigprocmask(SIG_BLOCK, &stop_signals, &previous_mask) == -1)
+        return errno;
+
     *release += period_ns;
     uint64_t now;
     int err;
@@ -116,9 +125,13 @@ static int wait_release(const bg_clock *clock, uint64_t *release, uint64_t perio
         uint64_t delay = *release - now;
         struct timespec ts = {.tv_sec = (time_t)(delay / 1000000000u),
                               .tv_nsec = (long)(delay % 1000000000u)};
-        if (nanosleep(&ts, NULL) == -1 && errno != EINTR)
-            return errno;
+        if (pselect(0, NULL, NULL, NULL, &ts, &previous_mask) == -1 && errno != EINTR) {
+            err = errno;
+            break;
+        }
     }
+    if (sigprocmask(SIG_SETMASK, &previous_mask, NULL) == -1)
+        return errno;
     if (!err && now > *release)
         *release = now;
     return err;
