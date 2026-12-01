@@ -75,3 +75,28 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
 - **Why:** Ömer should not need to babysit three terminals. Claude can only drive Antigravity's agent chat in the
   background, not terminal UIs.
 - **By:** Ömer + Claude
+
+## D-009 · 2026-12-01 · Use Claude much more: it is the default for UI, refactors, reviews, and the Codex fallback
+- **Context:** The Codex 5h quota is exhausted, while Claude capacity sits unused. So far Neon used Claude only twice
+  (the Opus audit on T-009 and the Sonnet polish on T-008), because an earlier rule limited Opus to critical C/QNX
+  code. That rule is superseded.
+- **Decision:**
+  - **Claude in Antigravity** (Sonnet/Opus from Antigravity's model picker, Google AI Pro quota) is the **default
+    implementer** for:
+    - UI and dashboard work
+    - clean refactors
+    - tests
+    - docs code
+    - any Sol/Astra task while Codex is out of quota
+  - **Claude Code CLI** (`claude -p --model opus --permission-mode plan`, Claude Pro quota) is the **default
+    reviewer** for everything written by Gemini or Codex: C, Python, dashboard, and training code. It is no longer
+    reserved for C/QNX only.
+  - **Routing when Codex is unavailable:**
+    - Astra's work goes to Claude Opus (strict spec first).
+    - Sol's work goes to Claude Sonnet.
+    - The cross-family review of that work is then done by Gemini Neon **plus** Codex when its quota is back.
+  - Neon logs which model did what in every task report, so we can see the mix.
+- **Quota note:** Claude Code CLI and the claude.ai chat share the Claude Pro limits. Antigravity's built-in Claude
+  does not (to be confirmed on the Antigravity Models & Usage page). Prefer Antigravity's Claude for heavy
+  implementation and keep Claude Code CLI for reviews.
+- **By:** Ömer + Claude

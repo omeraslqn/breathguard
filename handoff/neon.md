@@ -5,15 +5,19 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
 > **2026-12-01 14:20 · Codex 5h quota exhausted** (Ömer). Until it resets (`/status` in Codex shows when):
 > - Do not dispatch Sol or Astra. Keep their tasks queued.
 > - Keep T-007's Colab run going and report its results. If you need code changes in `colab/train.py` before the
->   quota resets, make them yourself (Hydrogen) and have Opus review them read-only.
-> - T-004 follow-ups A (cap breaths per case per class ≤ 4) and B (`docs/dataset-card.md`) move to **Neon/Hydrogen**.
+>   quota resets, have Claude Sonnet (Antigravity) make them, and have Claude Code Opus review them read-only.
+> - **D-009:** Claude is now the default for UI, refactors, tests and reviews, and it is the Codex fallback.
+>   Use Antigravity's Claude Sonnet/Opus to implement, and Claude Code Opus to review.
+> - T-004 follow-ups A (cap breaths per case per class ≤ 4) and B (`docs/dataset-card.md`) move to **Claude Sonnet**
+>   (in Antigravity).
 >   Sol reviews them when Codex is back.
 > - Work order now: (1) T-007 results, (2) T-010 dashboard, (3) T-004 follow-ups.
 > - Then stop and report. Claude (chat) is drafting the README, the Devpost text and the video script meanwhile.
 
 ### T-010 Dashboard round 2: same patient on both sides, make the failure visible in the waveform
 - Status: TODO
-- Owner: Neon (data, replay) → Claude Sonnet (visual) → Sol review
+- Owner: Claude Sonnet in Antigravity (data, replay and visual), with Neon verifying → review by Claude Code Opus
+  (Sol reviews too once Codex is back)
 - From: Claude (visual review of `docs/dashboard.png`) · Created: 2026-12-01
 - Verdict on T-008: **close, FIX before the video.** The calm look and the 0-vs-570 hierarchy are excellent. Keep them.
 - Fix list (ranked by impact):

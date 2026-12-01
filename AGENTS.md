@@ -27,7 +27,7 @@ The table below maps that guide onto this project.
 | **Hydrogen** | Antigravity, Gemini 4 Hydrogen | Fast executor | Boilerplate, tests, lint and type fixes, plotting scripts |
 | **Sol** | Codex CLI, `gpt-6.2-sol` | Daily implementer and reviewer | Python simulator, training scripts, dashboard backend, `git diff` reviews |
 | **Astra** | Codex CLI, `gpt-6.2-astra` | Hard real-time and C specialist | QNX control loop, resource manager, IPC, priorities and core pinning, int8 inference in C. Always gets a strict spec first. |
-| **Sonnet / Opus** | Claude Code CLI | UI builder and cross-family auditor | Sonnet builds the clinician dashboard UI. Opus audits critical code read-only (`--permission-mode plan`). |
+| **Sonnet / Opus** | Antigravity's built-in Claude (implementation) + Claude Code CLI (reviews) | Default UI builder, refactorer and cross-family reviewer; Codex fallback (D-009) | Sonnet: UI, refactors, tests, Sol's tasks when Codex is out. Opus: reviews of all Gemini/Codex output (`--permission-mode plan`), Astra's tasks when Codex is out. |
 
 **Cross-family rule:** nobody grades their own work.
 - Code written by a Codex model is audited by Claude Opus.
