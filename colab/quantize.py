@@ -125,6 +125,7 @@ def _initializer(array, indent=""):
 def export_student(model, input_scale, windows, metrics, out_dir: Path):
     """Write the C student, 32 integer reference vectors and test metrics."""
     indices = np.linspace(0, len(windows) - 1, 28, dtype=int)
+    # Vectors 0-3 cover boundary inputs (all 0, all -128, all 127, 127 at edge taps).
     test_inputs = np.zeros((32, 4, 300), dtype=np.int8)
     test_inputs[1:3] = np.array([-128, 127], dtype=np.int8)[:, None, None]
     test_inputs[3, :, [0, -1]] = 127
@@ -140,6 +141,8 @@ def export_student(model, input_scale, windows, metrics, out_dir: Path):
         "",
     ]
     for name, array in arrays.items():
+        if name == "test_inputs":
+            lines.append("/* Vectors 0-3 are edge cases (all 0, all -128, all 127, and 127 at edge taps). */")
         dims = "".join(f"[{length}]" for length in array.shape)
         lines.extend([f"static const {array.dtype.name}_t {name}{dims} = {_initializer(array)};", ""])
 

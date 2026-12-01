@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 from copy import deepcopy
+import os
 from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
@@ -22,7 +24,6 @@ from sim.lung import LABELS
 
 TEMPERATURE = 4.0
 CLASSES = len(LABELS)
-INT8_BATCH_SIZE = 128
 
 
 def conv_block(inputs, outputs, taps):
@@ -156,6 +157,8 @@ def distillation_loss(logits, labels, teacher_logits):
 
 def fit(model, train_data, val_data, args, rng, teacher=None, input_scale=0.0):
     device = args.device
+    # Stronger decay on the small student limits Lipschitz spikes across conv filters;
+    # mild decay on the teacher avoids overfitting the 50k smoke split.
     weight_decay = 5e-3 if teacher is not None else 1e-2
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=weight_decay)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(
@@ -174,6 +177,7 @@ def fit(model, train_data, val_data, args, rng, teacher=None, input_scale=0.0):
             else:
                 x_student = x
                 if input_scale > 0.0:
+                    # Smooth input quantization boundaries (~0.75 LSB each way) without noisy teacher targets.
                     x_student = x + (torch.rand_like(x) - 0.5) * (1.5 * input_scale)
                 with torch.no_grad():
                     teacher_logits = teacher(x)
@@ -190,22 +194,26 @@ def fit(model, train_data, val_data, args, rng, teacher=None, input_scale=0.0):
 
 
 @torch.inference_mode()
-def _collect_activations(model, samples, device):
-    """Collect post-ReLU float activation tensors for calibration samples."""
-    layers = [[], [], []]
-    for start in range(0, len(samples), INT8_BATCH_SIZE):
-        x = torch.from_numpy(samples[start:start + INT8_BATCH_SIZE]).to(device)
-        for index, block in enumerate(model.blocks):
-            x = block(x)
-            layers[index].append(x.cpu().numpy())
+def _collect_activations(model, samples, batch_size, device, up_to=None):
+    """Collect post-ReLU float activations (all layers, or only up_to when specified)."""
+    last = len(model.blocks) - 1 if up_to is None else up_to
+    layers = [[] for _ in range(last + 1)]
+    for start in range(0, len(samples), batch_size):
+        x = torch.from_numpy(samples[start:start + batch_size]).to(device)
+        for index in range(last + 1):
+            x = model.blocks[index](x)
+            if up_to is None or index == up_to:
+                layers[index].append(x.cpu().numpy())
+    if up_to is not None:
+        return np.concatenate(layers[up_to], axis=0)
     return [np.concatenate(chunks, axis=0) for chunks in layers]
 
 
 @torch.no_grad()
-def equalize(model, samples, device):
-    """Apply float-preserving Cross-Layer Equalization across fused conv layers."""
+def equalize(model, samples, batch_size, device):
+    """Apply float-preserving activation-range equalization across fused conv layers."""
     for index in range(len(model.blocks)):
-        acts = _collect_activations(model, samples, device)[index]
+        acts = _collect_activations(model, samples, batch_size, device, up_to=index)
         ch_peak = np.maximum(np.percentile(acts, 99.99, axis=(0, 2)), 1e-2)
         alpha = np.clip(float(np.median(ch_peak)) / ch_peak, 0.1, 10.0).astype(np.float32)
         scale = torch.from_numpy(alpha).to(device)
@@ -219,6 +227,7 @@ def equalize(model, samples, device):
 
 
 def _fake_quant_sym(weight, per_channel=True):
+    # torch.round uses round-half-to-even whereas C/NumPy round half away; negligible under STE.
     dims = tuple(range(1, weight.ndim)) if per_channel else None
     with torch.no_grad():
         scale = weight.abs().amax(dim=dims, keepdim=True).clamp(min=1e-8) / 127.0
@@ -227,6 +236,7 @@ def _fake_quant_sym(weight, per_channel=True):
 
 
 def _fake_quant_act(tensor, scale, lo=0):
+    # Same round-half-to-even STE approximation as _fake_quant_sym.
     with torch.no_grad():
         err = torch.clamp(torch.round(tensor / scale), lo, 127) * scale - tensor
     return tensor + err
@@ -262,12 +272,13 @@ def _validate_qat(model, val_data, scales, batch_size, device):
 
 
 def qat_finetune(model, teacher, train_data, val_data, scales, args, rng):
-    """Fine-tune fused student with consistency QAT to align float and int8 predictions."""
+    """Fine-tune fused student with fake-quant training and real-int8 val checkpointing."""
     if args.qat_epochs == 0:
         return
     device = args.device
     best_state = deepcopy(model.state_dict())
     init_f1, best_agree = _validate_qat(model, val_data, scales, args.batch_size, device)
+    # Weight agreement 2x F1 to prioritize >=98.5% float-int8 parity while capping F1 drop at 0.015.
     best_score = init_f1 + 2.0 * best_agree
     print(f"qat init | val int8-F1 {init_f1:.4f} | val agree {best_agree:.2%}", flush=True)
 
@@ -287,17 +298,13 @@ def qat_finetune(model, teacher, train_data, val_data, scales, args, rng):
             q_logits = fake_quant_forward(model, xt, scales)
             with torch.no_grad():
                 t_logits = teacher(xt)
-            d_loss = 0.5 * (
-                distillation_loss(f_logits, yt, t_logits)
-                + distillation_loss(q_logits, yt, t_logits)
-            )
             pf, pq = F.softmax(f_logits, dim=1), F.softmax(q_logits, dim=1)
             sym_kl = 0.5 * (
                 F.kl_div(F.log_softmax(q_logits, dim=1), pf.detach(), reduction="batchmean")
                 + F.kl_div(F.log_softmax(f_logits, dim=1), pq.detach(), reduction="batchmean")
             )
-            diff_rel = (q_logits - f_logits).pow(2).mean() / f_logits.detach().var().clamp(min=1.0)
-            loss = d_loss + 20.0 * sym_kl + 60.0 * diff_rel
+            # Single distillation objective on the quantized path + 20x sym_kl parity term.
+            loss = distillation_loss(q_logits, yt, t_logits) + 20.0 * sym_kl
             loss.backward()
             optimizer.step()
         schedule.step()
@@ -314,57 +321,57 @@ def qat_finetune(model, teacher, train_data, val_data, scales, args, rng):
 
 
 @torch.inference_mode()
-def calibrate(model, samples, input_scale, device):
-    """Choose activation scales using only the calibration sample from train."""
-    acts = _collect_activations(model, samples, device)
-    if any(not np.all(np.isfinite(arr)) for arr in acts):
-        raise ValueError("calibration encountered nonfinite activations")
-    float_predictions = []
-    for start in range(0, len(samples), INT8_BATCH_SIZE):
-        x = torch.from_numpy(samples[start:start + INT8_BATCH_SIZE]).to(device)
-        float_predictions.append(model(x).argmax(dim=1).cpu().numpy())
-
+def _sample_agreement(model, int8_model, samples, input_scale, batch_size, device):
     inputs = quantize.quantize_input(samples, input_scale)
-    layers = model.layers()
-
-    def score_scales(scale_vec):
-        candidate = quantize.quantize_student(layers, scale_vec)
-        agreement = 0
-        for start, labels in zip(range(0, len(inputs), INT8_BATCH_SIZE), float_predictions):
-            logits = quantize.classify(candidate, inputs[start:start + INT8_BATCH_SIZE])
-            agreement += int(np.count_nonzero(logits.argmax(axis=1) == labels))
-        return agreement, candidate
-
-    best_scales = [input_scale] + [
-        quantize.activation_scale(float(np.percentile(a, 99.99))) for a in acts
-    ]
-    best_agreement, int8_model = score_scales(best_scales)
-    for _ in range(2):
-        for idx in (1, 2, 3):
-            for pct in (100.0, 99.995, 99.99, 99.97, 99.95, 99.9, 99.8):
-                trial = list(best_scales)
-                trial[idx] = quantize.activation_scale(float(np.percentile(acts[idx - 1], pct)))
-                agreement, candidate = score_scales(trial)
-                if agreement > best_agreement:
-                    best_agreement, best_scales, int8_model = agreement, trial, candidate
-
-    base_last = best_scales[3]
-    for fraction in (1.0, 0.9, 0.8, 0.7):
-        trial = [*best_scales[:3], base_last * fraction]
-        agreement, candidate = score_scales(trial)
-        if agreement > best_agreement:
-            best_agreement, int8_model = agreement, candidate
-
-    print(f"Int8 calibration agreement {best_agreement / len(inputs):.2%}", flush=True)
-    return int8_model
+    same = 0
+    for start in range(0, len(samples), batch_size):
+        xt = torch.from_numpy(samples[start:start + batch_size]).to(device)
+        pf = model(xt).argmax(dim=1).cpu().numpy()
+        pq = quantize.classify(int8_model, inputs[start:start + batch_size]).argmax(axis=1)
+        same += int(np.count_nonzero(pf == pq))
+    return same / len(samples)
 
 
 @torch.inference_mode()
-def evaluate(teacher, student, int8_model, input_scale, data, device):
+def calibrate(model, samples, input_scale, batch_size, device):
+    """Choose and freeze activation scales once before QAT using only train samples."""
+    acts = _collect_activations(model, samples, batch_size, device)
+    if any(not np.all(np.isfinite(arr)) for arr in acts):
+        raise ValueError("calibration encountered nonfinite activations")
+    layers = model.layers()
+    best_agree, best_scales = -1.0, None
+    for pct in (100.0, 99.995, 99.99, 99.97, 99.95, 99.9):
+        trial = [input_scale] + [quantize.activation_scale(float(np.percentile(a, pct))) for a in acts]
+        agree = _sample_agreement(model, quantize.quantize_student(layers, trial), samples, input_scale, batch_size, device)
+        if agree > best_agree:
+            best_agree, best_scales = agree, trial
+
+    print(f"Pre-QAT calibration agreement {best_agree:.2%}", flush=True)
+    return best_scales, best_agree
+
+
+def _git_commit():
+    bundled = os.environ.get("BREATHGUARD_GIT_COMMIT")
+    if bundled:
+        return bundled
+    try:
+        return subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+@torch.inference_mode()
+def evaluate(teacher, student, int8_model, input_scale, data, batch_size, device):
     models = ("float_teacher", "float_student", "int8_student")
     matrices = np.zeros((len(models), CLASSES, CLASSES), dtype=np.int64)
     same = total = 0
-    for i, (x, y) in enumerate(batches(data, INT8_BATCH_SIZE), 1):
+    for i, (x, y) in enumerate(batches(data, batch_size), 1):
         inputs = torch.from_numpy(x).to(device)
         teacher_pred = teacher(inputs).argmax(dim=1).cpu().numpy()
         student_pred = student(inputs).argmax(dim=1).cpu().numpy()
@@ -378,7 +385,12 @@ def evaluate(teacher, student, int8_model, input_scale, data, device):
     metrics = {name: scores(matrix) for name, matrix in zip(models, matrices)}
     for name, model in zip(models[:2], (teacher, student)):
         metrics[name]["parameter_count"] = sum(p.numel() for p in model.parameters())
-    metrics["int8_student"]["parameter_count"] = metrics["float_student"]["parameter_count"]
+    metrics["int8_student"]["weights_bytes"] = int(
+        sum(a.nbytes for k, a in int8_model.items() if k.startswith(("w", "fc_w")))
+    )
+    metrics["int8_student"]["total_bytes"] = int(
+        sum(a.nbytes for a in int8_model.values()) + 4
+    )
     return {"labels": LABELS, "test_samples": total, "float_int8_argmax_agreement": same / total, **metrics}
 
 
@@ -400,14 +412,26 @@ def train(args):
     student = Student().to(device)
     fit(student, train_data, val_data, args, rng, teacher, input_scale=input_scale)
     student.fuse()
-    equalize(student, samples, device)
-    acts = _collect_activations(student, samples, device)
-    qat_scales = [input_scale] + [
-        quantize.activation_scale(float(np.percentile(arr, 99.99))) for arr in acts
-    ]
-    qat_finetune(student, teacher, train_data, val_data, qat_scales, args, rng)
-    int8_model = calibrate(student, samples, input_scale, device)
-    metrics = evaluate(teacher, student, int8_model, input_scale, test_data, device)
+    equalize(student, samples, args.batch_size, device)
+    frozen_scales, _ = calibrate(student, samples, input_scale, args.batch_size, device)
+    qat_finetune(student, teacher, train_data, val_data, frozen_scales, args, rng)
+    int8_model = quantize.quantize_student(student.layers(), frozen_scales)
+    cal_agree = _sample_agreement(student, int8_model, samples, input_scale, args.batch_size, device)
+    print(f"Final calibration agreement {cal_agree:.2%}", flush=True)
+    metrics = evaluate(teacher, student, int8_model, input_scale, test_data, args.batch_size, device)
+    metrics["provenance"] = {
+        "seed": args.seed,
+        "epochs": args.epochs,
+        "qat_epochs": args.qat_epochs,
+        "lr": args.lr,
+        "batch_size": args.batch_size,
+        "calibration_size": len(samples),
+        "split_sizes": {"train": len(train_data[1]), "val": len(val_data[1]), "test": len(test_data[1])},
+        "git_commit": _git_commit(),
+        "input_scale": float(input_scale),
+        "activation_scales": [float(s) for s in frozen_scales[1:]],
+        "calibration_agreement": float(cal_agree),
+    }
     quantize.export_student(int8_model, input_scale, samples, metrics, args.out_dir)
     print(f"Int8 test macro-F1 {metrics['int8_student']['macro_f1']:.4f} | "
           f"float agreement {metrics['float_int8_argmax_agreement']:.2%} | "

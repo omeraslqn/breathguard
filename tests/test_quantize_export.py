@@ -64,6 +64,49 @@ class QuantizeExportTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("1/1 Test", result.stdout)
 
+            # Verify bg_nn_quantize_input with the exported non-power-of-two input_scale
+            # on real physical float32 windows matches quantize.quantize_input bit-exactly.
+            raw_windows = rng.normal(0.0, 20.0, size=(4, 4, 300)).astype(np.float32)
+            expected_q = quantize.quantize_input(quantize.normalize(raw_windows), input_scale)
+            raw_path = Path(tmp) / "raw.bin"
+            out_path = Path(tmp) / "quant.bin"
+            raw_path.write_bytes(raw_windows.tobytes())
+            probe_c = Path(tmp) / "probe_quant.c"
+            probe_exe = Path(tmp) / "probe_quant"
+            probe_c.write_text(
+                '#include <stdio.h>\n'
+                '#include "bg_nn.h"\n'
+                '#include "student_v1.h"\n'
+                'int main(int argc, char **argv) {\n'
+                '    bg_nn_model model = {.input_scale = input_scale};\n'
+                '    float raw[4][300];\n'
+                '    int8_t out[4][300];\n'
+                '    FILE *fin = fopen(argv[1], "rb");\n'
+                '    FILE *fout = fopen(argv[2], "wb");\n'
+                '    if (!fin || !fout) return 1;\n'
+                '    for (int i = 0; i < 4; ++i) {\n'
+                '        if (fread(raw, sizeof(raw), 1, fin) != 1) return 1;\n'
+                '        bg_nn_quantize_input(&model, raw, out);\n'
+                '        if (fwrite(out, sizeof(out), 1, fout) != 1) return 1;\n'
+                '    }\n'
+                '    fclose(fin); fclose(fout);\n'
+                '    return 0;\n'
+                '}\n'
+            )
+            for command in (
+                [
+                    "cc", "-std=c11", "-O2", "-ffp-contract=off",
+                    "-I", str(src / "core" / "include"), "-I", str(export),
+                    str(probe_c), str(src / "core" / "src" / "bg_nn.c"),
+                    "-lm", "-o", str(probe_exe),
+                ],
+                [str(probe_exe), str(raw_path), str(out_path)],
+            ):
+                result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            actual_q = np.frombuffer(out_path.read_bytes(), dtype=np.int8).reshape(4, 4, 300)
+            np.testing.assert_array_equal(actual_q, expected_q)
+
 
 if __name__ == "__main__":
     unittest.main()

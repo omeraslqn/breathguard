@@ -57,12 +57,20 @@ static int test_physical_window(bg_nn_model model)
     float window[4][300];
     int8_t x[4][300];
     int32_t logits[5];
-    model.input_scale = 0.25f;
     for (int c = 0; c < 4; ++c)
         for (int t = 0; t < 300; ++t)
             window[c][t] = test_inputs[v][c][t] * model.input_scale * units[c];
 
     bg_nn_quantize_input(&model, (const float (*)[300])window, x);
+    for (int c = 0; c < 4; ++c) {
+        for (int t = 0; t < 300; ++t) {
+            if (x[c][t] != test_inputs[v][c][t]) {
+                fprintf(stderr, "physical quantizer [%d][%d]: expected %d, got %d\n",
+                        c, t, test_inputs[v][c][t], x[c][t]);
+                return 1;
+            }
+        }
+    }
     int prediction = bg_nn_classify(&model, (const int8_t (*)[300])x, logits);
     return check_prediction(v, logits, prediction);
 }
