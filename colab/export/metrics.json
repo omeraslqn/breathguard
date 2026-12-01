@@ -1,0 +1,200 @@
+{
+  "labels": [
+    "normal",
+    "ineffective_effort",
+    "double_trigger",
+    "premature_cycling",
+    "delayed_cycling"
+  ],
+  "test_samples": 5000,
+  "float_int8_argmax_agreement": 0.979,
+  "float_teacher": {
+    "macro_f1": 0.9712935705719252,
+    "per_class": {
+      "normal": {
+        "precision": 0.9607843137254902,
+        "recall": 0.931
+      },
+      "ineffective_effort": {
+        "precision": 0.9641076769690927,
+        "recall": 0.967
+      },
+      "double_trigger": {
+        "precision": 0.9731876861966237,
+        "recall": 0.98
+      },
+      "premature_cycling": {
+        "precision": 0.9840796019900497,
+        "recall": 0.989
+      },
+      "delayed_cycling": {
+        "precision": 0.9744094488188977,
+        "recall": 0.99
+      }
+    },
+    "confusion_matrix": [
+      [
+        931,
+        23,
+        25,
+        4,
+        17
+      ],
+      [
+        10,
+        967,
+        2,
+        12,
+        9
+      ],
+      [
+        20,
+        0,
+        980,
+        0,
+        0
+      ],
+      [
+        6,
+        5,
+        0,
+        989,
+        0
+      ],
+      [
+        2,
+        8,
+        0,
+        0,
+        990
+      ]
+    ],
+    "parameter_count": 288997
+  },
+  "float_student": {
+    "macro_f1": 0.9100658213150373,
+    "per_class": {
+      "normal": {
+        "precision": 0.9013761467889908,
+        "recall": 0.786
+      },
+      "ineffective_effort": {
+        "precision": 0.86558627264061,
+        "recall": 0.908
+      },
+      "double_trigger": {
+        "precision": 0.9428571428571428,
+        "recall": 0.957
+      },
+      "premature_cycling": {
+        "precision": 0.8751147842056933,
+        "recall": 0.953
+      },
+      "delayed_cycling": {
+        "precision": 0.9743589743589743,
+        "recall": 0.95
+      }
+    },
+    "confusion_matrix": [
+      [
+        786,
+        70,
+        46,
+        89,
+        9
+      ],
+      [
+        22,
+        908,
+        10,
+        44,
+        16
+      ],
+      [
+        39,
+        4,
+        957,
+        0,
+        0
+      ],
+      [
+        9,
+        37,
+        1,
+        953,
+        0
+      ],
+      [
+        16,
+        30,
+        1,
+        3,
+        950
+      ]
+    ],
+    "parameter_count": 8373
+  },
+  "int8_student": {
+    "macro_f1": 0.9090815315447301,
+    "per_class": {
+      "normal": {
+        "precision": 0.8920134983127109,
+        "recall": 0.793
+      },
+      "ineffective_effort": {
+        "precision": 0.8765915768854065,
+        "recall": 0.895
+      },
+      "double_trigger": {
+        "precision": 0.9472636815920398,
+        "recall": 0.952
+      },
+      "premature_cycling": {
+        "precision": 0.8721668177697189,
+        "recall": 0.962
+      },
+      "delayed_cycling": {
+        "precision": 0.9643584521384929,
+        "recall": 0.947
+      }
+    },
+    "confusion_matrix": [
+      [
+        793,
+        66,
+        42,
+        88,
+        11
+      ],
+      [
+        22,
+        895,
+        9,
+        50,
+        24
+      ],
+      [
+        42,
+        6,
+        952,
+        0,
+        0
+      ],
+      [
+        9,
+        28,
+        1,
+        962,
+        0
+      ],
+      [
+        23,
+        26,
+        1,
+        3,
+        947
+      ]
+    ],
+    "parameter_count": 8373
+  }
+}
