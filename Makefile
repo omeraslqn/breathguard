@@ -14,7 +14,7 @@ dashboard-replay: build
 	@bash -c ' \
 	  set -euo pipefail; \
 	  SIM_BIN=""; \
-	  for cand in "$(BUILD_DIR)/bg_sim_cli" "$(BUILD_DIR)/Release/bg_sim_cli" "$(BUILD_DIR)/Debug/bg_sim_cli"; do \
+	  for cand in "$(BUILD_DIR)/bg_sim_cli" "$(BUILD_DIR)/Release/bg_sim_cli"; do \
 	    if [ -x "$$cand" ]; then SIM_BIN="$$cand"; break; fi; \
 	  done; \
 	  if [ -z "$$SIM_BIN" ]; then echo "bg_sim_cli not found under $(BUILD_DIR)" >&2; exit 1; fi; \

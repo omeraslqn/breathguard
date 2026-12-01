@@ -137,8 +137,10 @@ h2 {
 }
 
 /* Dim frozen telemetry while keeping the source title and stale status clear. */
-.col-body.stale {
+.col-body.stale,
+.misses.stale {
   opacity: 0.45;
+  transition: opacity 200ms ease-out;
 }
 
 .col-header {

@@ -111,6 +111,7 @@ def test_validation_rejects_malformed_inputs() -> None:
     assert bridge.validate_telemetry_packet(None) is None
     assert bridge.validate_telemetry_packet({"src": []}) is None
     assert bridge.validate_telemetry_packet({"src": "qnx"}) is None
+    assert bridge.validate_telemetry_packet(dict(valid_pkt, t=10**400)) is None
     assert bridge.validate_telemetry_packet(dict(valid_pkt, flow=[0.0] * 19)) is None
     assert bridge.validate_telemetry_packet(dict(valid_pkt, lateness_us_p99=float("nan"))) is None
     assert bridge.validate_telemetry_packet(dict(valid_pkt, phase=[2] * 20)) is None
@@ -152,8 +153,13 @@ def test_udp_and_ws_relay() -> None:
                     "ai": {"label": "normal", "conf": 0.99, "inference_us": 210},
                     "events": [],
                 }
-                # Malformed datagrams including unhashable src=[] must not break the UDP loop.
-                tx.sendto(b'null\n{"src":[]}\n{"src":"qnx"}\n', ("127.0.0.1", udp_port))
+                # Malformed datagrams including unhashable src=[], OverflowError (10**400),
+                # and Python JSON int-digit limit ValueError must not break the UDP loop.
+                huge_digits = "9" * 5000
+                tx.sendto(
+                    (f'null\n{{"src":[]}}\n{{"t":{10**400}}}\n{{"t":{huge_digits}}}\n').encode("utf-8"),
+                    ("127.0.0.1", udp_port),
+                )
                 tx.sendto((json.dumps(pkt) + "\n").encode("utf-8"), ("127.0.0.1", udp_port))
                 tx.close()
 

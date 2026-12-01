@@ -54,6 +54,9 @@ function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null 
   // pkt.t is the timestamp of the final sample in this 1 kHz batch.
   for (let i = 0; i < n; i += DECIMATE) {
     const sampleT = pkt.t - (n - 1 - i) * 0.001;
+    if (buf.t.length > 0 && sampleT <= buf.t[buf.t.length - 1]) {
+      continue;
+    }
     buf.t.push(sampleT);
     buf.pAw.push(pkt.p_aw[i]);
     buf.flow.push(pkt.flow[i]);

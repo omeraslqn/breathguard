@@ -36,7 +36,12 @@ VALID_CMDS = frozenset({"cpu_hog", "kill_ai", "mem_pressure", "clear"})
 
 
 def _is_finite_number(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+    if not isinstance(val, (int, float)) or isinstance(val, bool):
+        return False
+    try:
+        return math.isfinite(val)
+    except OverflowError:
+        return False
 
 
 def validate_telemetry_packet(obj: Any) -> dict[str, Any] | None:
@@ -313,7 +318,7 @@ class BridgeServer:
             async for raw in websocket:
                 try:
                     msg = json.loads(raw)
-                except json.JSONDecodeError:
+                except (json.JSONDecodeError, ValueError, OverflowError):
                     continue
                 validated = validate_command(msg)
                 if validated is None:
@@ -353,7 +358,7 @@ class BridgeServer:
                         continue
                     try:
                         parsed = json.loads(line)
-                    except json.JSONDecodeError:
+                    except (json.JSONDecodeError, ValueError, OverflowError):
                         continue
                     validated = validate_telemetry_packet(parsed)
                     if validated is None:
