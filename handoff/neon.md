@@ -7,15 +7,15 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
 - Owner: Neon builds the skeleton (bridge, replay, working UI). Then **Claude Sonnet** does a visual polish pass via
   `claude -p --model sonnet` with only `dashboard/web/` as context, per Ömer's guide (UI goes to Sonnet).
 - From: Claude · Created: 2026-12-01
-- Goal: The demo's face: a dashboard that looks like a real ICU monitor and makes the QNX-vs-Linux story obvious in
-  10 seconds.
+- Goal: The demo's face. A calm, minimal dashboard (see `docs/quality-bar.md`) that makes the QNX-vs-Linux story
+  obvious in 3 seconds. Think of a quiet, premium medical monitor, not a cluttered control room.
 - Spec:
   - **Telemetry v1:** UDP JSON lines on port 5005, one packet every 20 ms:
     `{"src":"qnx"|"linux","t":..,"p_aw":[..],"flow":[..],"vol":[..],"phase":[..],"lateness_us_p99":..,"deadline_misses":..,"ai":{"label":..,"conf":..,"inference_us":..},"events":[..]}`.
     The arrays hold the last 20 samples at 1 kHz.
   - **Python bridge** `dashboard/bridge.py`: UDP to WebSocket. It also has a `--replay <csv>` mode that streams
     `bg_sim_cli` output, so you can build the whole UI now on the Mac.
-  - **Web UI** `dashboard/web/`: Vite + React + uPlot, dark theme, 60 fps. Layout:
+  - **Web UI** `dashboard/web/`: Vite + React + uPlot, following the visual system in `docs/quality-bar.md`, at 60 fps. Layout:
     - two side-by-side columns, "QNX 8.0" and "Linux", each with pressure, flow and volume scrolling waveforms
     - a giant **DEADLINE MISSES** counter per side, red when > 0
     - an AI alert chip showing the asynchrony type and confidence
@@ -23,7 +23,8 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   - Must look excellent in a 1080p screen recording.
 - Done when: `make dashboard-replay` shows both columns driven by two replayed CSVs, with an injected fake
   deadline-miss stream on the Linux side. Screenshot `docs/dashboard.png`. Sol reviews the code (`codex exec review`). Neon gives Sonnet the screenshot plus a
-  short brief: the look of an ICU monitor, readable in a 1080p video, and a QNX-vs-Linux contrast obvious in 3 seconds.
+  short brief: apply `docs/quality-bar.md` and remove everything that doesn't serve the 3-second story; it must be
+  readable in a 1080p video.
 
 **Report:**
 
