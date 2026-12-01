@@ -151,3 +151,40 @@ def test_bad_arguments_exit_with_usage(demo_bin: Path, args: list[str]) -> None:
     result = subprocess.run([str(demo_bin), *args], capture_output=True, text=True, timeout=5)
     assert result.returncode == 2
     assert "usage" in result.stderr
+
+
+def test_sub_millisecond_duration_does_not_run_forever(demo_bin: Path) -> None:
+    result = subprocess.run(
+        [str(demo_bin), "--port", str(_free_udp_port()),
+         "--fault-port", str(_free_udp_port()), "--duration", "0.0005"],
+        capture_output=True, text=True, timeout=3,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_sigterm_stops_unbounded_run_cleanly(demo_bin: Path) -> None:
+    fault_port = _free_udp_port()
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    rx.bind(("127.0.0.1", 0))
+    rx.settimeout(0.5)
+    proc = subprocess.Popen(
+        [str(demo_bin), "--port", str(rx.getsockname()[1]),
+         "--fault-port", str(fault_port), "--duration", "0"],
+        stderr=subprocess.PIPE, text=True,
+    )
+    packets: list[dict[str, Any]] = []
+    try:
+        deadline = time.monotonic() + 3.0
+        while len(packets) < 3 and time.monotonic() < deadline:
+            data = rx.recv(65535)
+            for line in data.decode().splitlines():
+                packets.append(json.loads(line))
+        proc.terminate()
+        _, stderr = proc.communicate(timeout=3)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        rx.close()
+    assert proc.returncode == 0, stderr
+    assert len(packets) >= 3
+    check_stream(packets)

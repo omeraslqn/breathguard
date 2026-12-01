@@ -13,7 +13,6 @@
 #endif
 #include "bg_lung.h"
 #include "bg_nn.h"
-#include "bg_platform.h"
 #include "bg_qnx.h"
 #ifdef BG_HAVE_STUDENT
 #include "student_v1.h"
@@ -44,13 +43,12 @@ enum {
     MAX_EFFORTS = 4096,
     MAX_EVENTS = 8,
     MAX_HOGS = 8,
-    PACKET_BYTES = 4096,
-    MEM_PRESSURE_MIB = 128
+    PACKET_BYTES = 4096
 };
 #define AI_RESTART_NS UINT64_C(400000000)
 #define CONF_UNITS 1000.0 /* raw int32 logits have no calibrated scale; this is a display heuristic */
 
-static volatile sig_atomic_t stop_requested;
+static atomic_bool stop_requested;
 static atomic_bool rt_done;
 static atomic_ullong dropped_samples;
 static atomic_int rt_error;
@@ -100,7 +98,10 @@ static void *rt_loop(void *arg)
     if (!err)
         err = bg_timer_start(&timer, UINT64_C(1000000000) / BG_SAMPLE_HZ);
     armed = !err;
-    for (uint64_t tick = 0; !err && !stop_requested && (!a->ticks || tick < a->ticks); ++tick) {
+    for (uint64_t tick = 0;
+         !err && !atomic_load_explicit(&stop_requested, memory_order_relaxed) &&
+         (!a->ticks || tick < a->ticks);
+         ++tick) {
         uint64_t late_ns;
         err = bg_timer_wait(&timer, &late_ns);
         if (err)
@@ -130,7 +131,11 @@ static void *hog_main(void *arg)
 {
     atomic_bool *run = arg;
 #ifdef __QNX__
-    bg_qnx_set_role(BG_CHAOS);
+    int err = bg_qnx_set_role(BG_CHAOS);
+    if (err) {
+        fprintf(stderr, "bg_live_demo: hog role setup failed: %s\n", strerror(err));
+        return NULL;
+    }
 #endif
     volatile unsigned long sink = 0;
     while (atomic_load(run))
@@ -156,8 +161,10 @@ static bool start_hogs(faults *f)
     return f->hog_count > 0;
 }
 
+#ifndef __QNX__
 static bool start_pressure(faults *f)
 {
+    enum { MEM_PRESSURE_MIB = 128 };
     size_t bytes = (size_t)MEM_PRESSURE_MIB << 20;
     if (f->pressure)
         return false;
@@ -167,6 +174,7 @@ static bool start_pressure(faults *f)
     memset(f->pressure, 0xA5, bytes); /* touch every page */
     return true;
 }
+#endif
 
 static bool clear_faults(faults *f)
 {
@@ -401,11 +409,17 @@ static void handle_command(telemetry *t, const char *cmd)
         if (start_hogs(&t->faults))
             add_event(t, "cpu_hog_started");
     } else if (!strcmp(cmd, "mem_pressure")) {
+#ifdef __QNX__
+        /* mlockall(MCL_FUTURE) is active for the RT thread; skip 128 MiB in-process wiring. */
+        add_event(t, "mem_pressure_skipped_qnx");
+#else
         if (!t->faults.pressure)
             add_event(t, start_pressure(&t->faults) ? "mem_pressure_started" : "mem_pressure_unavailable");
+#endif
     } else if (!strcmp(cmd, "kill_ai")) {
         add_event(t, "ai_killed");
-        t->ai_pause_until_ns = now_ns(t) + AI_RESTART_NS; /* the supervisor's restart delay */
+        /* In-process simulated 400 ms AI pause; real multi-process SIGKILL recovery is in qnx/supervisor + qnx/aid. */
+        t->ai_pause_until_ns = now_ns(t) + AI_RESTART_NS;
     } else if (!strcmp(cmd, "clear")) {
         if (clear_faults(&t->faults))
             add_event(t, "faults_cleared");
@@ -462,7 +476,7 @@ static void *telemetry_loop(void *arg)
 static void on_signal(int sig)
 {
     (void)sig;
-    stop_requested = 1;
+    atomic_store_explicit(&stop_requested, true, memory_order_relaxed);
 }
 
 static int open_udp(int bind_port)
@@ -557,14 +571,28 @@ int main(int argc, char **argv)
         close(t.fault_udp);
         return EXIT_FAILURE;
     }
-    signal(SIGINT, on_signal);
-    signal(SIGTERM, on_signal);
-    signal(SIGPIPE, SIG_IGN);
+    struct sigaction sa = {.sa_handler = on_signal};
+    sigemptyset(&sa.sa_mask);
+    struct sigaction ign = {.sa_handler = SIG_IGN};
+    sigemptyset(&ign.sa_mask);
+    if (sigaction(SIGINT, &sa, NULL) < 0 || sigaction(SIGTERM, &sa, NULL) < 0 ||
+        sigaction(SIGPIPE, &ign, NULL) < 0) {
+        fprintf(stderr, "bg_live_demo: signal setup: %s\n", strerror(errno));
+        close(t.udp);
+        close(t.fault_udp);
+        return EXIT_FAILURE;
+    }
 
     bg_queue_init(&queue);
     t.ai_label = "warming_up";
     make_efforts(opt.seed);
-    rt_args rt = {.queue = &queue, .ticks = (uint64_t)(opt.duration_s * BG_SAMPLE_HZ)};
+    uint64_t ticks = 0;
+    if (opt.duration_s > 0.0) {
+        ticks = (uint64_t)ceil(opt.duration_s * BG_SAMPLE_HZ);
+        if (ticks == 0)
+            ticks = 1;
+    }
+    rt_args rt = {.queue = &queue, .ticks = ticks};
     pthread_t rt_thread, tel_thread;
     if (pthread_create(&tel_thread, NULL, telemetry_loop, &t)) {
         fputs("bg_live_demo: telemetry thread start failed\n", stderr);
