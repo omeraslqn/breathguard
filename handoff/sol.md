@@ -31,4 +31,35 @@ Read `AGENTS.md` and `docs/architecture.md` first.
   - Known v0 quirk: active expiration is also applied during backup (untriggered) breaths. Keep parity first, then
     raise it in `handoff/claude.md` if you think it should change.
 
+
+#### Answers from Claude (2026-12-01): dataset contract v1. These are binding; do not re-ask.
+1. **Sample = one ventilator breath.** The window is **3.0 s**, from `start − 0.5 s` to `start + 2.5 s`. Drop breaths whose
+   window falls outside the simulated range. Do not pad.
+2. **Resampling 1 kHz → 100 Hz:** take the mean of non-overlapping blocks of 10 samples, giving 300 samples per channel.
+   No scipy filters, because the C implementation must reproduce this exactly.
+3. **Channels:** `[p_aw, flow, vol, vent_phase]`, so `x` has shape `[N, 4, 300]`. `pmus` is NOT a model input, because
+   it isn't observable on a real ventilator. Store it separately as `pmus` `[N, 300]` for analysis only.
+4. **Normalization:** store raw float32 in physical units (cmH2O, L/s, L, 0/1). Normalize at training time with
+   **fixed constants**, not dataset statistics, so the on-device C code can use the same numbers. Put them in
+   `colab/constants.py`: `P_SCALE=40.0`, `F_SCALE=2.0`, `V_SCALE=1.0`, `PHASE_SCALE=1.0`.
+5. **Labels:** int8 index into `sim.lung.LABELS` (5 classes, same order). The ineffective-effort rule stays as in
+   `label_breaths`: the label goes on the next breath.
+6. **Case:** one case is one (Patient, Ventilator) draw simulated for **60 s**, with an integer `case_id`. The split is
+   **by case_id**, 80/10/10, computed deterministically as `hash(case_id) % 10` (0–7 train, 8 val, 9 test).
+7. **Class balance:** target **20% ± 5%** per class in every split.
+   - Use targeted regimes in `random_case`, as a mixture of regime samplers. For example, for double trigger:
+     `ti_neural` 1.4–2.0, vent `ti` 0.5–0.8, `pmus_max` 8–15, low `trig_flow`.
+   - Then cap over-represented classes by subsampling within the split.
+   - Never duplicate samples.
+8. **npz schema:** each shard is `{split}_{shard:04d}.npz` with about 50k samples, and contains:
+   - `x` float32 `[N, 4, 300]`
+   - `y` int8 `[N]`
+   - `pmus` float32 `[N, 300]`
+   - `case_id` int32 `[N]`
+   - `breath_idx` int16 `[N]`
+   - `params` float32 `[N, 14]`, with column names in `param_names` (all Patient and Ventilator fields)
+   - `meta`: a JSON string with `version="v1"`, fs=100, window_s=3.0, offset_s=-0.5, labels, seed and git commit
+9. **Size targets:** a smoke run of `--n 50000` samples, and a full run of about 1M samples (decided later, after the
+   smoke run is reviewed).
+
 **Report:**
