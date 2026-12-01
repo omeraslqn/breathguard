@@ -2,6 +2,17 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### Pre-Windows Sprint (T-013, T-014, T-015)
+
+- **T-015 (`tests/test_lungd_smoke.c`, `qnx/lungd/lungd.c`, `README.md`) — `DONE` (cross-family `SHIP`)**
+  - Initial implementation by Claude Sonnet in `/swarm` (`docs-cleanup`); cross-family 5-question audit by Gemini Neon (`gemini-reviewer`) caught 4 items (`758,166 ns` macOS max disclosure + fixture-classification-only scope, `bg_rt_demo` vs `lungd+ctrl` clarity, `strerror(err)` vs `test_plant` check codes in `test_lungd_smoke.c`, `#ifdef __QNX__` header guard in `lungd.c`); fixes verified and merged to `main`.
+- **T-013 (`qnx/aid/aid.c`, `tests/test_aid.sh`, `qnx/README.md`) — `DONE` (host-verified; cross-family Codex/Claude audit + QNX `qcc` verify pending)**
+  - Built in `/swarm` (`aid-dev`, switched to `Gemini 4 Neon` after Claude `429`), audited same-family by `gemini-reviewer` (`SHIP`), merged to `main`. Queue cross-family Codex (`gpt-6.2-astra`) or Claude Opus review once external/Antigravity quotas reset (`Codex ~23:23`).
+- **T-014 (`core/src/bg_live_demo.c`, `tests/test_live_telemetry.py`, `CMakeLists.txt`) — `DONE` (host-verified; cross-family Codex/Claude audit + QNX `qcc` verify pending)**
+  - Built in `/swarm` (`telem-dev`, switched to `Gemini 4 Neon` after Claude `429`), audited same-family by `gemini-reviewer` (4 FIX items: `#ifdef __QNX__` guard around 128 MiB `mem_pressure` under `mlockall`, `atomic_bool` + `sigaction()` + `SIGTERM` test, checked `bg_qnx_set_role(BG_CHAOS)`, positive sub-ms `--duration` handling), fixed (`a184986`), verified, and merged to `main`. Queue cross-family Codex or Claude Opus review once quotas reset.
+
+---
+
 ### T-011 Verify the Mac build and arrange the Opus audit
 
 - Status: DONE (Opus round-2 SHIP)
