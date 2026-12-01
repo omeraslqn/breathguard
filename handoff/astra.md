@@ -5,12 +5,22 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 
 ### T-012 Supervisor observes and records lungd backup entry
 
-- Status: TODO
-- Owner: Astra
+- Status: DONE (host-verified; QNX guest end-to-end run pending, see report)
+- Owner: Neon (Antigravity Gemini); Astra → Neon because Codex quota was exhausted. Review fixes by Claude Sonnet in `/swarm` (D-012)
 - From: Opus T-011 audit (C4) · Created: 2026-12-01
 - Goal: Make the plant's transition to timed backup visible in the supervisor log.
 - Done when: Stopping ctrl produces one supervisor event identifying lungd backup entry and the observed plant tick. Repeated reads during the same outage produce no duplicate events. The plant continues stepping independently.
 - Notes: Pre-READY non-126 crash recovery currently respawns every 10 ms without backoff (acceptable for demo; note or leave as intended). Also deferred from T-011 Opus round-2 audit: move `lungd --self-test` out into `tests/` and replace hard-coded pulse priority 59 in `bg_pulse_send` with a named constant.
+
+**Report:**
+- [`qnx/supervisor/supervisor.c`](../qnx/supervisor/supervisor.c) takes an optional second argument `[LUNG_PATH]` (e.g. `/dev/lung`). Once per 10 ms cycle it opens and reads the path with a single `read()`, parses `tick=` and `backup=`, and logs `backup source=lungd observed_tick=<N>` once on each transition from `backup=0` to `backup!=0`. `observed_tick` is the tick seen at the 10 ms poll (up to ~10 ms after entry, more under load), not the tick where backup began. `open`/`read` on QNX are synchronous messages to lungd's resource manager (bounded, priority-inherited), so the poll is not described as non-blocking. The plant thread is untouched.
+- Latching: lungd holds `backup` until lungd restarts. Detection can re-arm only across a lungd restart, and is missed if the new lungd enters backup before the next poll.
+- Named the shared controller pulse priority `BG_CTRL_PRIORITY = 59` in [`core/src/platform_qnx.c`](../core/src/platform_qnx.c) and documented `[LUNG_PATH]` in [`qnx/README.md`](../qnx/README.md).
+- Added [`tests/test_supervisor_backup.sh`](../tests/test_supervisor_backup.sh) (CTest `supervisor_backup`, host-only because it uses fractional `sleep`). It checks `backup source=lungd observed_tick=2680` once and no duplicates on later backup ticks, using a file stand-in for `/dev/lung`.
+- **Review (Claude Opus, cross-family, board #3): FIX.** Applied: (a) dropped the `lung_observer` struct (`bool *in_backup`); (b) dropped `parse_u64_field` for `sscanf` + `strstr`; (c) single `read()`; (d) removed both `EINTR` retry loops (the next 10 ms cycle retries); (e) removed `O_NONBLOCK`. Renamed the field `tick=` → `observed_tick=`, fixed the "non-blocking" and "re-arms" wording, and split the README sentence. `poll_lung` shrank from ~50 to ~17 lines.
+- **Pending (T-001, Windows QNX session):** the QNX guest end-to-end run (stop `ctrl` with a real `lungd` and `/dev/lung`) is not done. The done-when is shown only with the file stand-in on the host.
+- **Deferred T-011 items, left as-is / follow-up:** (1) move `lungd --self-test` into `tests/` (follow-up); (2) pre-READY non-126 respawn backoff (left as-is; acceptable for the demo).
+- Verification after fixes (macOS, out-of-tree CMake in a temp dir): `ctest` 6/6 PASS; `supervisor_backup` 10/10 under `--repeat until-fail:10`. Branch `neon/T-012`, not merged to `main`.
 
 ---
 

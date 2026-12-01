@@ -165,10 +165,12 @@ static int pin_thread(unsigned mask)
     return masks.run == mask && masks.inherit == mask ? 0 : EINVAL;
 }
 
+enum { BG_CTRL_PRIORITY = 59 };
+
 int bg_qnx_set_role(enum bg_role role)
 {
     static const int priorities[] = {
-        [BG_LUNG_STEP] = 60, [BG_CTRL] = 59, [BG_SUPERVISOR] = 40, [BG_RESMGR] = 12,
+        [BG_LUNG_STEP] = 60, [BG_CTRL] = BG_CTRL_PRIORITY, [BG_SUPERVISOR] = 40, [BG_RESMGR] = 12,
         [BG_TELEMETRY] = 10, [BG_CHAOS] = 5, [BG_AID] = 24
     };
     if ((unsigned)role >= sizeof priorities / sizeof *priorities)
@@ -219,7 +221,7 @@ int bg_pulse_connect(pid_t owner, int chid, int *coid)
 
 int bg_pulse_send(int coid)
 {
-    return MsgSendPulse(coid, 59, _PULSE_CODE_MINAVAIL, 0) == -1 ? errno : 0;
+    return MsgSendPulse(coid, BG_CTRL_PRIORITY, _PULSE_CODE_MINAVAIL, 0) == -1 ? errno : 0;
 }
 
 int bg_pulse_receive(int chid)

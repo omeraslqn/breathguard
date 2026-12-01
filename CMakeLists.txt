@@ -61,4 +61,6 @@ add_executable(supervisor_worker tests/supervisor_worker.c)
 target_include_directories(supervisor_worker PRIVATE qnx/supervisor)
 add_test(NAME supervisor_restart COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_supervisor.sh"
     $<TARGET_FILE:supervisor> $<TARGET_FILE:supervisor_worker>)
-set_tests_properties(lungd_smoke supervisor_restart PROPERTIES TIMEOUT 10)
+add_test(NAME supervisor_backup COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_supervisor_backup.sh"
+    $<TARGET_FILE:supervisor> $<TARGET_FILE:supervisor_worker>)
+set_tests_properties(lungd_smoke supervisor_restart supervisor_backup PROPERTIES TIMEOUT 10)

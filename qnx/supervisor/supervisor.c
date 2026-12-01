@@ -193,7 +193,29 @@ static int poll_child(worker *w, const char *self, const char *path, uint64_t no
     return 0;
 }
 
-static int supervise(const char *self, const char *path)
+static void poll_lung(const char *lung_path, bool *in_backup)
+{
+    int fd = open(lung_path, O_RDONLY);
+    if (fd == -1)
+        return;
+    char buf[512];
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0)
+        return;
+    buf[n] = '\0';
+
+    uint64_t tick;
+    const char *backup = strstr(buf, " backup=");
+    if (sscanf(buf, "tick=%" SCNu64, &tick) != 1 || !backup)
+        return;
+    bool now_backup = backup[sizeof " backup=" - 1] != '0';
+    if (now_backup && !*in_backup)
+        printf("backup source=lungd observed_tick=%" PRIu64 "\n", tick);
+    *in_backup = now_backup;
+}
+
+static int supervise(const char *self, const char *path, const char *lung_path)
 {
     bg_clock clock;
     int err = bg_clock_init(&clock);
@@ -205,6 +227,7 @@ static int supervise(const char *self, const char *path)
     if (!err)
         err = bg_clock_now_ns(&clock, &poll_at);
     worker w = {0};
+    bool lung_in_backup = false;
     if (!err)
         err = spawn_worker(&w, self, path, poll_at);
     while (!err && !stopping) {
@@ -220,6 +243,8 @@ static int supervise(const char *self, const char *path)
         }
         poll_at += ((now - poll_at) / POLL_NS + 1) * POLL_NS;
         err = poll_child(&w, self, path, now);
+        if (!err && lung_path)
+            poll_lung(lung_path, &lung_in_backup);
     }
     if (w.pid > 0) {
         kill(w.pid, SIGKILL);
@@ -243,8 +268,8 @@ int main(int argc, char **argv)
         perror(argv[2]);
         return BG_EXIT_SETUP;
     }
-    if (argc != 2) {
-        fprintf(stderr, "usage: ./supervisor WORKER_PATH\n");
+    if (argc != 2 && argc != 3) {
+        fprintf(stderr, "usage: ./supervisor WORKER_PATH [LUNG_PATH]\n");
         return EXIT_FAILURE;
     }
     struct sigaction action = {.sa_handler = request_stop};
@@ -255,7 +280,7 @@ int main(int argc, char **argv)
     if (sigaction(SIGCHLD, &action, NULL))
         return EXIT_FAILURE;
     setvbuf(stdout, NULL, _IOLBF, 0);
-    int err = supervise(argv[0], argv[1]);
+    int err = supervise(argv[0], argv[1], argc == 3 ? argv[2] : NULL);
     if (err)
         fprintf(stderr, "supervisor: %s\n", strerror(err));
     return err ? EXIT_FAILURE : EXIT_SUCCESS;
