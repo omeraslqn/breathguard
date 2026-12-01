@@ -114,12 +114,6 @@ h2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
-  transition: opacity 200ms ease-out;
-}
-
-/* Frozen data must not look live. */
-.columns.stale {
-  opacity: 0.4;
 }
 
 .column {
@@ -132,11 +126,12 @@ h2 {
   background: var(--surface);
   border: 1.5px solid transparent;
   border-radius: 16px;
-  transition: border-color 200ms ease-out;
+  transition: opacity 200ms ease-out;
 }
 
-.column.failed {
-  border-color: var(--danger);
+/* Frozen or disconnected source must not look live. */
+.column.stale {
+  opacity: 0.45;
 }
 
 .col-header {
@@ -179,10 +174,15 @@ h2 {
   padding-top: 8px;
 }
 
-.chart-head {
+.chart-head,
+.chart-time-axis {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+}
+
+.chart-time-axis {
+  padding-left: 48px;
 }
 
 .chart-mount {

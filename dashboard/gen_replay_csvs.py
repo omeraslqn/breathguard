@@ -1,7 +1,8 @@
-"""Generate two deterministic bg_sim_cli CSV files for dashboard replay mode."""
+"""Generate two deterministic bg_sim_cli CSV files (and simulator breath labels) for replay mode."""
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -30,6 +31,8 @@ def write_case_csv(sim_cli: Path, out_csv: Path, seed: int, duration: int) -> No
     )
     out_csv.write_text(res.stdout)
     sched_path.unlink(missing_ok=True)
+    labels = [{"start": b["start"], "end": b["end"], "label": b["label"]} for b in ref.breaths]
+    out_csv.with_suffix(".labels.json").write_text(json.dumps(labels))
 
 
 def main() -> None:

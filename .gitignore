@@ -9,3 +9,4 @@ runs/
 build/
 dashboard/web/node_modules/
 dashboard/web/dist/
+*.tsbuildinfo

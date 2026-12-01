@@ -1,44 +1,67 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MonitorColumn } from "./MonitorColumn";
-import { ColumnSummary, FaultCommand, RollingBuffers, Sample, SourceId, TelemetryPacket } from "./types";
+import {
+  ColumnSummary,
+  FaultCommand,
+  RollingBuffers,
+  Sample,
+  SourceId,
+  StreamMode,
+  TelemetryPacket,
+} from "./types";
 
-const MAX_POINTS = 1000; // 10 s at 100 Hz display decimation (every 10th 1 kHz sample)
+const MAX_POINTS = 1000; // 10 s at 100 Hz display decimation
 const DECIMATE = 10;
+const STALE_MS = 1500;
+const SUMMARY_INTERVAL_MS = 100;
 const WS_URL = import.meta.env.VITE_BRIDGE_WS || "ws://127.0.0.1:8765";
-const FAULTS: { cmd: FaultCommand; label: string }[] = [
+
+const PERSISTENT_FAULTS: { cmd: FaultCommand; label: string }[] = [
   { cmd: "cpu_hog", label: "CPU hog" },
-  { cmd: "kill_ai", label: "Kill AI" },
   { cmd: "mem_pressure", label: "Memory pressure" },
 ];
 
 function makeBuffers(): RollingBuffers {
-  return { t: [], pAw: [], flow: [], vol: [], sampleIndex: 0 };
+  return { t: [], pAw: [], flow: [], vol: [], lastPacketT: null, wrapOffset: 0, sampleCounter: 0 };
 }
 
 function appendPacket(buf: RollingBuffers, pkt: TelemetryPacket): Sample | null {
   const n = Math.min(pkt.p_aw.length, pkt.flow.length, pkt.vol.length);
+  if (n === 0) return null;
+
+  // Preserve real packet timestamps and gaps while keeping time monotonic across wraps.
+  if (buf.lastPacketT !== null && pkt.t < buf.lastPacketT) {
+    buf.wrapOffset += buf.lastPacketT + 0.02 - pkt.t;
+  }
+  buf.lastPacketT = pkt.t;
+  const batchEnd = pkt.t + buf.wrapOffset;
+
   for (let i = 0; i < n; i += 1) {
-    if (buf.sampleIndex % DECIMATE === 0) {
-      buf.t.push(buf.sampleIndex / 1000);
+    if (buf.sampleCounter % DECIMATE === 0) {
+      const sampleT = batchEnd - (n - 1 - i) * 0.001;
+      buf.t.push(sampleT);
       buf.pAw.push(pkt.p_aw[i]);
       buf.flow.push(pkt.flow[i]);
       buf.vol.push(pkt.vol[i]);
     }
-    buf.sampleIndex += 1;
+    buf.sampleCounter += 1;
   }
-  if (buf.t.length > MAX_POINTS) {
-    const excess = buf.t.length - MAX_POINTS;
-    buf.t.splice(0, excess);
-    buf.pAw.splice(0, excess);
-    buf.flow.splice(0, excess);
-    buf.vol.splice(0, excess);
+
+  const cutoff = batchEnd - 10.5;
+  while (buf.t.length > MAX_POINTS || (buf.t.length > 0 && buf.t[0] < cutoff)) {
+    buf.t.shift();
+    buf.pAw.shift();
+    buf.flow.shift();
+    buf.vol.shift();
   }
-  return n > 0 ? { pAw: pkt.p_aw[n - 1], flow: pkt.flow[n - 1], vol: pkt.vol[n - 1] } : null;
+  return { pAw: pkt.p_aw[n - 1], flow: pkt.flow[n - 1], vol: pkt.vol[n - 1] };
 }
 
 export function App() {
   const [connected, setConnected] = useState(false);
+  const [mode, setMode] = useState<StreamMode | null>(null);
   const [activeFaults, setActiveFaults] = useState<Partial<Record<FaultCommand, boolean>>>({});
+  const [staleSources, setStaleSources] = useState<Record<SourceId, boolean>>({ qnx: true, linux: true });
   // null until the first packet: never show numbers that were not measured.
   const [summaries, setSummaries] = useState<Record<SourceId, ColumnSummary | null>>({
     qnx: null,
@@ -49,29 +72,50 @@ export function App() {
     qnx: makeBuffers(),
     linux: makeBuffers(),
   });
-  const updatersRef = useRef<Set<() => void>>(new Set());
-  const dirtyRef = useRef(false);
+  const updatersRef = useRef<Record<SourceId, Set<() => void>>>({
+    qnx: new Set(),
+    linux: new Set(),
+  });
+  const dirtyRef = useRef<Record<SourceId, boolean>>({ qnx: false, linux: false });
+  const lastSeenRef = useRef<Record<SourceId, number>>({ qnx: 0, linux: 0 });
+  const pendingSummariesRef = useRef<Record<SourceId, ColumnSummary | null>>({ qnx: null, linux: null });
+  const lastSummaryFlushRef = useRef<Record<SourceId, number>>({ qnx: 0, linux: 0 });
   const wsRef = useRef<WebSocket | null>(null);
 
-  const registerUpdater = useCallback((fn: () => void) => {
-    updatersRef.current.add(fn);
+  const registerUpdater = useCallback((src: SourceId, fn: () => void) => {
+    updatersRef.current[src].add(fn);
     return () => {
-      updatersRef.current.delete(fn);
+      updatersRef.current[src].delete(fn);
     };
   }, []);
 
   useEffect(() => {
     let rafId = 0;
     const renderLoop = () => {
-      if (dirtyRef.current) {
-        dirtyRef.current = false;
-        updatersRef.current.forEach((fn) => fn());
+      for (const src of ["qnx", "linux"] as const) {
+        if (dirtyRef.current[src]) {
+          dirtyRef.current[src] = false;
+          updatersRef.current[src].forEach((fn) => fn());
+        }
       }
       rafId = requestAnimationFrame(renderLoop);
     };
     rafId = requestAnimationFrame(renderLoop);
     return () => cancelAnimationFrame(rafId);
   }, []);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      setStaleSources((prev) => {
+        const qnxStale = !connected || now - lastSeenRef.current.qnx > STALE_MS;
+        const linuxStale = !connected || now - lastSeenRef.current.linux > STALE_MS;
+        if (prev.qnx === qnxStale && prev.linux === linuxStale) return prev;
+        return { qnx: qnxStale, linux: linuxStale };
+      });
+    }, 400);
+    return () => window.clearInterval(id);
+  }, [connected]);
 
   useEffect(() => {
     let disposed = false;
@@ -95,22 +139,48 @@ export function App() {
         } catch {
           return;
         }
-        if (pkt.src !== "qnx" && pkt.src !== "linux") return;
-        const latest = appendPacket(buffersRef.current[pkt.src], pkt);
-        dirtyRef.current = true;
+        if (
+          (pkt.src !== "qnx" && pkt.src !== "linux") ||
+          !Array.isArray(pkt.p_aw) ||
+          !Array.isArray(pkt.flow) ||
+          !Array.isArray(pkt.vol) ||
+          !pkt.ai
+        ) {
+          return;
+        }
 
-        setSummaries((prev) => ({
-          ...prev,
-          [pkt.src]: {
-            latenessUsP99: pkt.lateness_us_p99,
-            deadlineMisses: pkt.deadline_misses,
-            aiLabel: pkt.ai.label,
-            aiConf: pkt.ai.conf,
-            aiInferenceUs: pkt.ai.inference_us,
-            aiStatus: pkt.ai.status || "online",
-            latest: latest ?? prev[pkt.src]?.latest ?? { pAw: 0, flow: 0, vol: 0 },
-          },
-        }));
+        const latest = appendPacket(buffersRef.current[pkt.src], pkt);
+        if (!latest) return;
+
+        const now = performance.now();
+        lastSeenRef.current[pkt.src] = now;
+        dirtyRef.current[pkt.src] = true;
+        if (pkt.mode === "replay" || pkt.mode === "live") {
+          setMode((prev) => (prev === pkt.mode ? prev : pkt.mode!));
+        }
+
+        const nextSummary: ColumnSummary = {
+          latenessUsP99: pkt.lateness_us_p99,
+          deadlineMisses: pkt.deadline_misses,
+          aiLabel: pkt.ai.label,
+          aiConf: pkt.ai.conf,
+          aiInferenceUs: pkt.ai.inference_us,
+          aiStatus: pkt.ai.status || "online",
+          latest,
+        };
+        const prev = pendingSummariesRef.current[pkt.src];
+        pendingSummariesRef.current[pkt.src] = nextSummary;
+
+        const urgent =
+          !prev ||
+          prev.deadlineMisses !== nextSummary.deadlineMisses ||
+          prev.aiLabel !== nextSummary.aiLabel ||
+          prev.aiStatus !== nextSummary.aiStatus;
+        if (urgent || now - lastSummaryFlushRef.current[pkt.src] >= SUMMARY_INTERVAL_MS) {
+          lastSummaryFlushRef.current[pkt.src] = now;
+          setSummaries((cur) => ({ ...cur, [pkt.src]: nextSummary }));
+        }
+        setStaleSources((cur) => (cur[pkt.src] ? { ...cur, [pkt.src]: false } : cur));
       };
     };
 
@@ -125,8 +195,14 @@ export function App() {
   const sendFault = (cmd: FaultCommand) => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return;
     wsRef.current.send(JSON.stringify({ cmd }));
-    setActiveFaults((prev) => (cmd === "clear" ? {} : { ...prev, [cmd]: true }));
+    if (cmd === "clear") {
+      setActiveFaults({});
+    } else if (cmd !== "kill_ai") {
+      setActiveFaults((prev) => ({ ...prev, [cmd]: true }));
+    }
   };
+
+  const modeLabel = mode === "replay" ? "Replay · simulated timing and AI" : "Simulated patient · 10 s window";
 
   return (
     <div className="app">
@@ -134,12 +210,12 @@ export function App() {
         <div className="brand">
           <h1>BreathGuard</h1>
           <span>Every breath on time, even when the AI fails.</span>
-          <span className="caption">Simulated patient · 10 s window</span>
+          <span className="caption">{modeLabel}</span>
         </div>
 
         <div className="controls">
           {!connected && <span className="caption">Reconnecting…</span>}
-          {FAULTS.map(({ cmd, label }) => (
+          {PERSISTENT_FAULTS.map(({ cmd, label }) => (
             <button
               key={cmd}
               type="button"
@@ -153,19 +229,28 @@ export function App() {
           ))}
           <button
             type="button"
+            className="fault-btn"
+            disabled={!connected}
+            onClick={() => sendFault("kill_ai")}
+          >
+            Kill AI
+          </button>
+          <button
+            type="button"
             className="fault-btn reset"
             disabled={!connected}
             onClick={() => sendFault("clear")}
           >
-            Reset
+            Reset faults
           </button>
         </div>
       </header>
 
-      <main className={`columns ${connected ? "" : "stale"}`}>
+      <main className="columns">
         <MonitorColumn
           src="qnx"
           title="QNX 8.0"
+          stale={staleSources.qnx}
           summary={summaries.qnx}
           buffers={buffersRef.current.qnx}
           registerUpdater={registerUpdater}
@@ -173,6 +258,7 @@ export function App() {
         <MonitorColumn
           src="linux"
           title="Stock Linux"
+          stale={staleSources.linux}
           summary={summaries.linux}
           buffers={buffersRef.current.linux}
           registerUpdater={registerUpdater}

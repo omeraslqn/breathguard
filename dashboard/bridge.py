@@ -11,7 +11,8 @@ Telemetry v1 (UDP port 5005, 20 ms packets, 20 samples @ 1 kHz):
   "lateness_us_p99": int,
   "deadline_misses": int,
   "ai": {"label": str, "conf": float, "inference_us": int, "status": str},
-  "events": [str]
+  "events": [str],
+  "mode": "live" | "replay"  # optional metadata for UI honesty
 }
 """
 from __future__ import annotations
@@ -30,6 +31,65 @@ import websockets
 
 BATCH_SAMPLES = 20
 TICK_SEC = 0.020
+VALID_SRCS = frozenset({"qnx", "linux"})
+VALID_CMDS = frozenset({"cpu_hog", "kill_ai", "mem_pressure", "clear"})
+
+
+def validate_telemetry_packet(obj: Any) -> dict[str, Any] | None:
+    """Validate incoming Telemetry v1 JSON object; return normalized dict or None."""
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("src") not in VALID_SRCS:
+        return None
+    t = obj.get("t")
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or not math.isfinite(t):
+        return None
+    arrays = {}
+    length: int | None = None
+    for key in ("p_aw", "flow", "vol"):
+        arr = obj.get(key)
+        if not isinstance(arr, list) or len(arr) == 0:
+            return None
+        if length is None:
+            length = len(arr)
+        elif len(arr) != length:
+            return None
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in arr):
+            return None
+        arrays[key] = arr
+    phase = obj.get("phase")
+    if not isinstance(phase, list) or len(phase) != length:
+        return None
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in phase):
+        return None
+
+    lateness = obj.get("lateness_us_p99")
+    misses = obj.get("deadline_misses")
+    ai = obj.get("ai")
+    events = obj.get("events")
+    if not isinstance(lateness, (int, float)) or isinstance(lateness, bool):
+        return None
+    if not isinstance(misses, int) or isinstance(misses, bool) or misses < 0:
+        return None
+    if not isinstance(ai, dict) or not isinstance(ai.get("label"), str):
+        return None
+    if not isinstance(ai.get("conf"), (int, float)) or isinstance(ai.get("conf"), bool):
+        return None
+    if not isinstance(ai.get("inference_us"), (int, float)) or isinstance(ai.get("inference_us"), bool):
+        return None
+    if not isinstance(events, list) or not all(isinstance(e, str) for e in events):
+        return None
+    return obj
+
+
+def validate_command(obj: Any) -> dict[str, str] | None:
+    """Validate incoming WebSocket fault command."""
+    if not isinstance(obj, dict):
+        return None
+    cmd = obj.get("cmd")
+    if not isinstance(cmd, str) or cmd not in VALID_CMDS:
+        return None
+    return {"cmd": cmd}
 
 
 class ReplayStream:
@@ -39,16 +99,19 @@ class ReplayStream:
         self.src = src
         self.linux_fault_after = linux_fault_after
         self.rows = self._load_csv(csv_path)
+        self.breath_labels = self._load_labels(csv_path.with_suffix(".labels.json"))
         self.idx = 0
         self.elapsed = 0.0
+        self.stress_start_t = linux_fault_after
         self.deadline_misses = 0
         self.last_phase = 0
-        self.breath_start_t = 0.0
+        self.insp_start_t: float | None = None
+        self.breath_pmus_peak = 0.0
         self.breath_count = 0
         self.ai_label = "normal"
         self.ai_conf = 0.96
-        self.ai_inference_us = 228
         self.ai_restarting_until = 0.0
+        self.ai_killed = False
         self.fault_active = {"cpu_hog": False, "mem_pressure": False}
         self.pending_events: list[str] = []
 
@@ -70,56 +133,84 @@ class ReplayStream:
             raise ValueError(f"{csv_path} needs at least {BATCH_SAMPLES} rows, got {len(rows)}")
         return rows
 
+    @staticmethod
+    def _load_labels(labels_path: Path) -> list[tuple[float, float, str]] | None:
+        if not labels_path.exists():
+            return None
+        raw = json.loads(labels_path.read_text())
+        return [(float(b["start"]), float(b["end"]), str(b["label"])) for b in raw]
+
     def apply_fault(self, cmd: str) -> None:
         if cmd == "clear":
             self.fault_active["cpu_hog"] = False
             self.fault_active["mem_pressure"] = False
+            self.ai_killed = False
+            self.ai_restarting_until = 0.0
             if self.src == "linux":
                 self.deadline_misses = 0
-            self.pending_events.append(f"{self.src}: faults cleared")
+                self.stress_start_t = self.elapsed + self.linux_fault_after
+            self.pending_events.append(f"{self.src}: faults reset")
         elif cmd == "kill_ai":
             if self.src == "qnx":
-                self.ai_restarting_until = self.elapsed + 0.35
-                self.pending_events.append("supervisor: aid killed -> restarted in 11.4 ms (0 missed breaths)")
+                self.ai_restarting_until = self.elapsed + 0.4
+                self.pending_events.append("qnx: supervisor restart simulated")
             else:
-                self.pending_events.append("linux: aid killed -> manual recovery stalled")
+                self.ai_killed = True
+                self.pending_events.append("linux: AI process stopped (no auto-restart)")
         elif cmd in self.fault_active:
             self.fault_active[cmd] = True
             self.pending_events.append(f"{self.src}: fault injected ({cmd})")
 
-    def _update_ai_on_breath(self, t: float, pmus_peak: float, breath_ti: float) -> None:
+    def _label_from_sidecar(self, t_raw: float) -> str | None:
+        if not self.breath_labels:
+            return None
+        for start, end, label in self.breath_labels:
+            if start <= t_raw <= end:
+                return label
+        return None
+
+    def _update_ai_on_cycle(self, insp_dur: float, pmus_peak: float) -> None:
         self.breath_count += 1
-        if breath_ti < 0.72:
-            self.ai_label, self.ai_conf = "double_trigger", 0.93
-        elif breath_ti > 1.25:
+        if insp_dur < 0.72:
+            self.ai_label, self.ai_conf = "normal", 0.96
+        elif insp_dur > 1.15:
             self.ai_label, self.ai_conf = "delayed_cycling", 0.94
         elif pmus_peak > 7.5:
             self.ai_label, self.ai_conf = "premature_cycling", 0.91
-        elif self.breath_count % 5 == 4:
-            self.ai_label, self.ai_conf = "ineffective_effort", 0.92
         else:
-            self.ai_label, self.ai_conf = "normal", 0.97
+            self.ai_label, self.ai_conf = "normal", 0.95
 
     def next_packet(self) -> dict[str, Any]:
         p_aw: list[float] = []
         flow: list[float] = []
         vol: list[float] = []
         phase: list[int] = []
-        pmus_peak = 0.0
-        last_t = 0.0
+        packet_t = self.elapsed
 
         for _ in range(BATCH_SAMPLES):
+            if self.idx == 0:
+                self.insp_start_t = None
+                self.breath_pmus_peak = 0.0
+                self.last_phase = 0
             t_raw, p, fl, v, pmus, ph = self.rows[self.idx]
             self.idx = (self.idx + 1) % len(self.rows)
-            if ph == 1 and self.last_phase == 0:
-                breath_ti = max(0.2, t_raw - self.breath_start_t)
-                if self.elapsed > 0.5:
-                    self._update_ai_on_breath(t_raw, pmus_peak, breath_ti)
-                self.breath_start_t = t_raw
-                pmus_peak = 0.0
-            pmus_peak = max(pmus_peak, pmus)
+
+            if self.breath_labels is not None:
+                sidecar_label = self._label_from_sidecar(t_raw)
+                if sidecar_label is not None:
+                    self.ai_label = sidecar_label
+                    self.ai_conf = 0.95
+            else:
+                if ph == 1 and self.last_phase == 0:
+                    self.insp_start_t = t_raw
+                    self.breath_pmus_peak = 0.0
+                elif ph == 0 and self.last_phase == 1 and self.insp_start_t is not None:
+                    self._update_ai_on_cycle(max(0.05, t_raw - self.insp_start_t), self.breath_pmus_peak)
+                    self.insp_start_t = None
+                if ph == 1:
+                    self.breath_pmus_peak = max(self.breath_pmus_peak, pmus)
+
             self.last_phase = ph
-            last_t = self.elapsed
             p_aw.append(round(p, 4))
             flow.append(round(fl, 4))
             vol.append(round(v, 4))
@@ -134,12 +225,12 @@ class ReplayStream:
             ai_us = 225 + (step_idx % 4) * 12
         else:
             stressed = (
-                self.elapsed >= self.linux_fault_after
+                self.elapsed >= self.stress_start_t
                 or self.fault_active["cpu_hog"]
                 or self.fault_active["mem_pressure"]
             )
-            ai_status = "online"
-            ai_us = 260 + (step_idx % 7) * 28
+            ai_status = "offline" if self.ai_killed else "online"
+            ai_us = 0 if self.ai_killed else 260 + (step_idx % 7) * 28
             if stressed:
                 wave = 0.5 + 0.5 * math.sin(self.elapsed * 2.3)
                 burst = 2 if (step_idx % 7 == 0) else 1
@@ -147,7 +238,7 @@ class ReplayStream:
                 lateness_us_p99 = int(1850 + wave * 11800)
                 if step_idx % 25 == 0:
                     self.pending_events.append(
-                        f"linux: DEADLINE MISS #{self.deadline_misses} (p99 {lateness_us_p99} us)"
+                        f"linux: simulated miss #{self.deadline_misses} (p99 {lateness_us_p99} us)"
                     )
             else:
                 lateness_us_p99 = 240 + (step_idx % 9) * 14
@@ -156,7 +247,8 @@ class ReplayStream:
         self.pending_events.clear()
         return {
             "src": self.src,
-            "t": round(last_t, 3),
+            "mode": "replay",
+            "t": round(packet_t, 3),
             "p_aw": p_aw,
             "flow": flow,
             "vol": vol,
@@ -221,11 +313,12 @@ class BridgeServer:
                     msg = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
-                if isinstance(msg, dict) and "cmd" in msg:
-                    self.send_command_udp(msg)
-                    cmd = str(msg["cmd"])
-                    for stream in self.streams:
-                        stream.apply_fault(cmd)
+                validated = validate_command(msg)
+                if validated is None:
+                    continue
+                self.send_command_udp(validated)
+                for stream in self.streams:
+                    stream.apply_fault(validated["cmd"])
         finally:
             self.clients.discard(websocket)
 
@@ -257,10 +350,13 @@ class BridgeServer:
                     if not line:
                         continue
                     try:
-                        json.loads(line)
+                        parsed = json.loads(line)
                     except json.JSONDecodeError:
                         continue
-                    await self.broadcast(line)
+                    validated = validate_telemetry_packet(parsed)
+                    if validated is None:
+                        continue
+                    await self.broadcast(json.dumps(validated, separators=(",", ":")))
         finally:
             sock.close()
 

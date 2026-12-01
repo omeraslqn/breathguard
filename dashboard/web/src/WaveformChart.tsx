@@ -1,30 +1,34 @@
 import { useEffect, useRef } from "react";
 import uPlot from "uplot";
+import { SourceId } from "./types";
 
 interface WaveformChartProps {
+  src: SourceId;
   label: string;
   unit: string;
   yRange: [number, number];
   digits: number;
   latestValue: number | undefined;
+  showTimeAxis?: boolean;
   getData: () => [number[], number[]];
-  registerUpdater: (fn: () => void) => () => void;
+  registerUpdater: (src: SourceId, fn: () => void) => () => void;
 }
 
 const WINDOW_S = 10;
 const AXIS_FONT = '14px Inter, -apple-system, "Segoe UI", sans-serif';
 
 export function WaveformChart({
+  src,
   label,
   unit,
   yRange,
   digits,
   latestValue,
+  showTimeAxis = false,
   getData,
   registerUpdater,
 }: WaveformChartProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const plotRef = useRef<uPlot | null>(null);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -63,7 +67,6 @@ export function WaveformChart({
     };
 
     const plot = new uPlot(opts, getData(), el);
-    plotRef.current = plot;
 
     const ro = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
@@ -72,10 +75,9 @@ export function WaveformChart({
     });
     ro.observe(el);
 
-    const unregister = registerUpdater(() => {
+    const unregister = registerUpdater(src, () => {
       const [xs, ys] = getData();
       if (xs.length === 0) return;
-      // Newest sample is pinned to the right edge, like a bedside monitor.
       const last = xs[xs.length - 1];
       plot.batch(() => {
         plot.setData([xs, ys], false);
@@ -87,9 +89,8 @@ export function WaveformChart({
       unregister();
       ro.disconnect();
       plot.destroy();
-      plotRef.current = null;
     };
-  }, [getData, registerUpdater, yRange]);
+  }, [getData, registerUpdater, src, yRange]);
 
   return (
     <div className="chart">
@@ -100,6 +101,12 @@ export function WaveformChart({
         <span>{latestValue === undefined ? "—" : latestValue.toFixed(digits)}</span>
       </div>
       <div className="chart-mount" ref={mountRef} />
+      {showTimeAxis && (
+        <div className="chart-time-axis caption">
+          <span>−10 s</span>
+          <span>Now</span>
+        </div>
+      )}
     </div>
   );
 }

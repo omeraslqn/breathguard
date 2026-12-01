@@ -2,8 +2,11 @@ export type SourceId = "qnx" | "linux";
 
 export type FaultCommand = "cpu_hog" | "kill_ai" | "mem_pressure" | "clear";
 
+export type StreamMode = "live" | "replay";
+
 export interface TelemetryPacket {
   src: SourceId;
+  mode?: StreamMode;
   t: number;
   p_aw: number[];
   flow: number[];
@@ -41,5 +44,7 @@ export interface RollingBuffers {
   pAw: number[];
   flow: number[];
   vol: number[];
-  sampleIndex: number;
+  lastPacketT: number | null;
+  wrapOffset: number;
+  sampleCounter: number;
 }

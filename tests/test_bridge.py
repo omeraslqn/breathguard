@@ -1,4 +1,4 @@
-"""Tests for dashboard/bridge.py telemetry replay and UDP <-> WebSocket relay."""
+"""Tests for dashboard/bridge.py telemetry replay, validation, and UDP <-> WebSocket relay."""
 from __future__ import annotations
 
 import asyncio
@@ -26,19 +26,24 @@ def _write_dummy_csv(path: Path, rows: int = 120) -> None:
     path.write_text("".join(lines))
 
 
-def test_replay_stream_schema_and_faults(tmp_path: Path) -> None:
+def test_replay_stream_schema_wrap_and_faults(tmp_path: Path) -> None:
     csv_path = tmp_path / "sim.csv"
-    _write_dummy_csv(csv_path, rows=200)
+    _write_dummy_csv(csv_path, rows=120)
+    labels_path = csv_path.with_suffix(".labels.json")
+    labels_path.write_text(json.dumps([{"start": 0.0, "end": 0.12, "label": "normal"}]))
 
     qnx = bridge.ReplayStream(csv_path, "qnx", linux_fault_after=0.05)
     linux = bridge.ReplayStream(csv_path, "linux", linux_fault_after=0.05)
 
-    for _ in range(5):
+    # Run past two 120-sample CSV wraps to verify timestamps and labels stay consistent.
+    for _ in range(15):
         qp = qnx.next_packet()
         lp = linux.next_packet()
 
     assert qp["src"] == "qnx"
+    assert qp["mode"] == "replay"
     assert lp["src"] == "linux"
+    assert qp["ai"]["label"] == "normal"
     for pkt in (qp, lp):
         assert len(pkt["p_aw"]) == 20
         assert len(pkt["flow"]) == 20
@@ -46,17 +51,49 @@ def test_replay_stream_schema_and_faults(tmp_path: Path) -> None:
         assert len(pkt["phase"]) == 20
         assert isinstance(pkt["lateness_us_p99"], int)
         assert isinstance(pkt["deadline_misses"], int)
-        assert set(pkt["ai"]).issuperset({"label", "conf", "inference_us"})
+        assert set(pkt["ai"]).issuperset({"label", "conf", "inference_us", "status"})
         assert isinstance(pkt["events"], list)
 
     assert qp["deadline_misses"] == 0
     assert lp["deadline_misses"] > 0
 
     qnx.apply_fault("kill_ai")
+    linux.apply_fault("kill_ai")
     qp2 = qnx.next_packet()
+    lp2 = linux.next_packet()
     assert qp2["deadline_misses"] == 0
     assert qp2["ai"]["status"] == "restarting"
-    assert any("restarted" in ev for ev in qp2["events"])
+    assert lp2["ai"]["status"] == "offline"
+
+    linux.apply_fault("clear")
+    lp3 = linux.next_packet()
+    assert lp3["deadline_misses"] == 0
+    assert lp3["ai"]["status"] == "online"
+
+
+def test_validation_rejects_malformed_inputs() -> None:
+    assert bridge.validate_command({"cmd": "cpu_hog"}) == {"cmd": "cpu_hog"}
+    assert bridge.validate_command({"cmd": None}) is None
+    assert bridge.validate_command({"cmd": "rm_rf"}) is None
+    assert bridge.validate_command(None) is None
+
+    valid_pkt = {
+        "src": "qnx",
+        "t": 0.02,
+        "p_aw": [5.0] * 20,
+        "flow": [0.0] * 20,
+        "vol": [0.0] * 20,
+        "phase": [0] * 20,
+        "lateness_us_p99": 18,
+        "deadline_misses": 0,
+        "ai": {"label": "normal", "conf": 0.99, "inference_us": 210},
+        "events": [],
+    }
+    assert bridge.validate_telemetry_packet(valid_pkt) is not None
+    assert bridge.validate_telemetry_packet(None) is None
+    assert bridge.validate_telemetry_packet({"src": "qnx"}) is None
+    bad_len = dict(valid_pkt, flow=[0.0])
+    assert bridge.validate_telemetry_packet(bad_len) is None
 
 
 def test_udp_and_ws_relay() -> None:
@@ -95,6 +132,8 @@ def test_udp_and_ws_relay() -> None:
                     "ai": {"label": "normal", "conf": 0.99, "inference_us": 210},
                     "events": [],
                 }
+                # Send malformed packets first; only valid pkt should arrive.
+                tx.sendto(b'null\n{"src":"qnx"}\n', ("127.0.0.1", udp_port))
                 tx.sendto((json.dumps(pkt) + "\n").encode("utf-8"), ("127.0.0.1", udp_port))
                 tx.close()
 
@@ -102,6 +141,8 @@ def test_udp_and_ws_relay() -> None:
                 assert received["src"] == "qnx"
                 assert received["deadline_misses"] == 0
 
+                # Invalid cmd is dropped; valid cmd reaches UDP 5006.
+                await ws.send(json.dumps({"cmd": None}))
                 await ws.send(json.dumps({"cmd": "cpu_hog"}))
                 loop = asyncio.get_running_loop()
                 cmd_data = await asyncio.wait_for(loop.sock_recv(cmd_rx, 1024), timeout=2.0)

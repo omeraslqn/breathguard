@@ -5,9 +5,10 @@ import { WaveformChart } from "./WaveformChart";
 interface MonitorColumnProps {
   src: SourceId;
   title: string;
+  stale: boolean;
   summary: ColumnSummary | null;
   buffers: RollingBuffers;
-  registerUpdater: (fn: () => void) => () => void;
+  registerUpdater: (src: SourceId, fn: () => void) => () => void;
 }
 
 const PRESSURE_RANGE: [number, number] = [0, 28];
@@ -17,6 +18,7 @@ const VOLUME_RANGE: [number, number] = [0, 0.8];
 function AiStatus({ summary }: { summary: ColumnSummary | null }) {
   if (!summary) return <div className="caption">AI —</div>;
   if (summary.aiStatus === "restarting") return <div className="caption alert">AI restarting</div>;
+  if (summary.aiStatus === "offline") return <div className="caption alert">AI stopped</div>;
   return (
     <div className="caption">
       AI · {summary.aiLabel.replaceAll("_", " ")} · {Math.round(summary.aiConf * 100)}% ·{" "}
@@ -25,7 +27,7 @@ function AiStatus({ summary }: { summary: ColumnSummary | null }) {
   );
 }
 
-export function MonitorColumn({ src, title, summary, buffers, registerUpdater }: MonitorColumnProps) {
+export function MonitorColumn({ src, title, stale, summary, buffers, registerUpdater }: MonitorColumnProps) {
   const hasMisses = (summary?.deadlineMisses ?? 0) > 0;
 
   const getPressure = useCallback((): [number[], number[]] => [buffers.t, buffers.pAw], [buffers]);
@@ -33,12 +35,13 @@ export function MonitorColumn({ src, title, summary, buffers, registerUpdater }:
   const getVol = useCallback((): [number[], number[]] => [buffers.t, buffers.vol], [buffers]);
 
   return (
-    <section className={`column ${hasMisses ? "failed" : ""}`} data-src={src}>
+    <section className={`column ${stale ? "stale" : ""}`} data-src={src}>
       <div className="col-header">
         <div className="col-title-group">
           <h2>{title}</h2>
           <div className="caption">
             p99 lateness {summary ? summary.latenessUsP99.toLocaleString("en-US") : "—"} µs
+            {stale && summary ? " · stale" : ""}
           </div>
           <AiStatus summary={summary} />
         </div>
@@ -52,6 +55,7 @@ export function MonitorColumn({ src, title, summary, buffers, registerUpdater }:
       </div>
 
       <WaveformChart
+        src={src}
         label="Airway pressure"
         unit="cmH₂O"
         digits={1}
@@ -61,6 +65,7 @@ export function MonitorColumn({ src, title, summary, buffers, registerUpdater }:
         registerUpdater={registerUpdater}
       />
       <WaveformChart
+        src={src}
         label="Flow"
         unit="L/s"
         digits={2}
@@ -70,11 +75,13 @@ export function MonitorColumn({ src, title, summary, buffers, registerUpdater }:
         registerUpdater={registerUpdater}
       />
       <WaveformChart
+        src={src}
         label="Volume"
         unit="L"
         digits={2}
         yRange={VOLUME_RANGE}
         latestValue={summary?.latest.vol}
+        showTimeAxis
         getData={getVol}
         registerUpdater={registerUpdater}
       />
