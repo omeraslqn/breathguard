@@ -4,6 +4,9 @@
 #include "bg_ctrl.h"
 #include <stdatomic.h>
 #include <stdint.h>
+#ifdef __QNX__
+#include <time.h>
+#endif
 
 typedef struct {
     uint32_t numerator, denominator;
@@ -12,6 +15,10 @@ typedef struct {
 typedef struct {
     bg_clock clock;
     uint64_t period_ns, deadline_ns, overruns;
+#ifdef __QNX__
+    timer_t id;
+    uint64_t signal_overruns;
+#endif
 } bg_timer;
 
 /* Clock and timer calls return zero on success or a POSIX error number. */

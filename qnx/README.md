@@ -22,7 +22,7 @@ Follow these steps on the **Windows 10/11 x86_64 desktop** to bring up QNX SDP 8
 4. In QSC, install:
    - **QNX Software Development Platform 8.0** (`com.qnx.qnx800`)
    - **QNX SDP 8.0 Quick Start Target Image for QEMU** (`com.qnx.qnx800.quickstart.qemu`) — optional/reference QSTI; we can also build minimal QEMU images with `mkqnximage`.
-5. Ensure **Git**, **CMake**, **QEMU (`qemu-system-x86_64`)**, and **VS Code** (with the *QNX Toolkit* extension) or **Antigravity** are installed on the Windows PC, then clone this repo:
+5. Ensure **Git**, **CMake**, **Ninja**, **QEMU (`qemu-system-x86_64`)**, and **VS Code** (with the *QNX Toolkit* extension) or **Antigravity** are installed on the Windows PC, then clone this repo:
    ```powershell
    git clone https://github.com/omeraslqn/breathguard.git
    cd breathguard
@@ -79,3 +79,23 @@ Once the QEMU target is booted, verify each item from `handoff/neon.md` (`T-001`
 - [ ] Verify `ChannelCreate` / `MsgSend` / `MsgReceive` / `MsgSendPulse` round-trip.
 - [ ] Check whether `ham` and `<ha/ham.h>` (`libham`) exist in the SDP & QEMU target image.
 - [ ] Check `pidin`, `top`, `tracelogger`, and whether `procnto-smp-instr` is available in the QEMU image.
+
+## T-011 plant and supervisor
+
+From the repository root in the SDP command prompt, configure a separate x86_64 build with Ninja.
+
+```cmd
+cmake -S . -B build-qnx -G Ninja -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
+cmake --build build-qnx
+```
+
+Copy `ctrl`, `lungd`, `supervisor` and `bg_rt_demo` from that build to the two-vCPU guest. The image must allow the D-007 thread settings, a public pulse channel, attachment of `/dev/lung`, memory locking and a sub-tick timer. Setup errors go to stderr. [Thread settings](../docs/architecture-review.md) · [QNX timer abilities](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timer_settime.html)
+
+1. Run `./lungd --self-test` in the guest to check both views of the named shared-memory exchange.
+2. Start `./ctrl` in one guest shell. Copy the PID and CHID by hand from its output into `./lungd PID CHID` in a second shell. This starts the 1 kHz simulated plant with default ventilator settings and an empty patient effort schedule.
+3. Run `cat /dev/lung` from another shell. Each open returns one snapshot with `p_aw_cmH2O`, `flow_Lps` and the current tick. Stop the controller and read again to observe the tick advancing with `backup=1`. Restart both processes for a fresh run.
+4. Run `./bg_rt_demo` separately for the existing 60 s wake-lateness benchmark. The plant snapshot counts skipped releases and invalid or missing commands separately.
+
+For the guest regression tests, also copy `test_boundary_parity`, `supervisor_worker` and the source script `tests/test_supervisor.sh` into the same guest directory. Run `./test_boundary_parity` and `sh test_supervisor.sh ./supervisor ./supervisor_worker`. The driver kills the first worker, waits for a stalled job on the second, and checks that the fourth returns a fresh result after the third exits with status 126 following READY.
+
+For a worker integration, `./supervisor ./aid` passes the decimal generation as the worker's first argument. The worker writes one binary record per progress event to stdout and uses stderr for logs. The supervisor allows 2 s for startup and 100 ms for an announced job. Idle time between jobs is unlimited. Recovery timestamps span a continuous outage, from the first observed fault to observed readiness and the first matching result. [Worker record format](supervisor/worker.h)

@@ -27,6 +27,9 @@ typedef struct {
 /* Borrow an onset-sorted schedule with end > onset for the entire run.
  * A NULL schedule with count zero models a patient without efforts. */
 void bg_lung_init(bg_lung *lung, const bg_effort *efforts, size_t count);
+/* Advance one simulated millisecond with the externally applied command. */
+bg_sample bg_lung_apply(bg_lung *lung, bg_command cmd,
+                        const bg_patient *patient, const bg_ventilator *vent);
 bg_sample bg_lung_step(bg_lung *lung, bg_ctrl *ctrl,
                        const bg_patient *patient, const bg_ventilator *vent);
 

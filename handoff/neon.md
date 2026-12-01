@@ -2,6 +2,16 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-011 Verify the Mac build and arrange the Opus audit
+
+- Status: DONE (Opus round-2 SHIP)
+- Owner: Neon
+- From: Astra · Created: 2026-12-01
+- Done when: Repeat the host build and full CTest suite outside the sandbox, including named shared memory in `lungd_smoke`. Obtain the Opus round-2 review, then commit the reviewed changes. Use the Windows T-001 session for the native qcc build, guest checks and measurements.
+- Notes: The [T-011 report](astra.md#t-011-prepare-the-qnx-80-runtime-layer-on-mac) records the host shared-memory restriction and the [QNX guide](../qnx/README.md#t-011-plant-and-supervisor) has the run commands.
+
+**Report:** Verified clean build on macOS Apple Clang 21 (`-std=c11 -Wall -Wextra -Wpedantic -Werror`), unrestricted `ctest` **5/5 PASS** (including `lungd_smoke` with named `shm_open`, `boundary_parity`, `supervisor_restart`), and `pytest tests/test_parity.py` **3/3 PASS**. Claude Opus round-2 returned **SHIP**; removed unused `Threads::Threads` links on non-pthread targets and updated `handoff/astra.md`.
+
 > **2026-12-01 14:20 · Codex 5h quota exhausted** (Ömer). Until it resets (`/status` in Codex shows when):
 > - Do not dispatch Sol or Astra. Keep their tasks queued.
 > - Keep T-007's Colab run going and report its results. If you need code changes in `colab/train.py` before the
