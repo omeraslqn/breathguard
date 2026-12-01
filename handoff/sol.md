@@ -2,6 +2,17 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-017 Devpost text and video script
+- Status: DONE (Gemini Neon cross-family SHIP #33)
+- Owner: Sol
+- From: Ömer · Created: 2026-12-01
+- Goal: Prepare the Devpost entry and a timed video script with capture commands.
+- Done when: The documents cover the judging criteria, the 2:40 script starts the stress comparison in the first minute, and a different model family returns SHIP.
+
+**Report:** Created [the Devpost entry](../docs/devpost.md) and [the video script](../docs/video-script.md). The split screen starts at 0:10 and the CPU hog starts at 0:15. The portable comparison counts CPU wake lateness. The native QNX shot shows the supervised restart. Checked the script's timestamps, link paths, and POSIX command syntax. The host `nn_student` and `aid_supervised` tests passed. Windows results remain marked `[PENDING T-001 QNX RUN]`. Gemini Neon (`gemini-reviewer`, cross-family `#33`) returned **SHIP** alongside Astra's T-018 `README.md` clarity updates and #33 trims.
+
+---
+
 ### T-016 Headless telemetry capture and comparison plot
 - Status: DONE (Gemini Neon cross-family SHIP)
 - Owner: Sol (Neon verified + applied #27 polish)
