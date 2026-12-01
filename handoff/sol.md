@@ -17,6 +17,10 @@ Read `AGENTS.md` and `docs/architecture.md` first.
      parameter count.
   4. The GPU hours are logged in `docs/gpu-log.md`, and the session is stopped.
 - Targets: int8 student macro-F1 ≥ 0.90 on test. If it falls short, report it; do not change the contract on your own.
+- Notes (from T-009 Opus audit & `docs/model-contract.md`):
+  - **Requantization rule (must match `bg_nn.c` bit-for-bit):** `clamp(round_half_away(sat32(acc + b) * M / 2^s), 0, 127)` with a **plain `int32_t` multiplier `M`** and shift `0 <= s <= 63`. **Do NOT use TFLite Q31 fixed-point scaling.**
+  - Follow the C export layout in `docs/model-contract.md` (`tests/nn_fixture.h` declaration template, `static const`, written to `colab/export/student_v1.h`).
+  - `colab/quantize.py` must produce `test_inputs[32][4][300]` and `test_logits[32][5]` using the exact integer path (matching `tests/nn_ref.py`).
 
 **Report:**
 
