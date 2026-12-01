@@ -21,6 +21,8 @@ Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (s
   - Apple Clang 21 built all targets with the strict C11 flags. `aid_supervised` passed 20 consecutive runs. The sandbox denied named shared memory in `lungd_smoke`. Neon to arrange the Opus re-review and QNX guest verification.
 - **T-014 (`core/src/bg_live_demo.c`, `tests/test_live_telemetry.py`, `CMakeLists.txt`) — `DONE` (host-verified; cross-family Codex/Claude audit + QNX `qcc` verify pending)**
   - Built in `/swarm` (`telem-dev`, switched to `Gemini 4 Neon` after Claude `429`), audited same-family by `gemini-reviewer` (4 FIX items: `#ifdef __QNX__` guard around 128 MiB `mem_pressure` under `mlockall`, `atomic_bool` + `sigaction()` + `SIGTERM` test, checked `bg_qnx_set_role(BG_CHAOS)`, positive sub-ms `--duration` handling), fixed (`a184986`), verified, and merged to `main`. Queue cross-family Codex or Claude Opus review once quotas reset.
+  - Astra applied the host audit fixes in the three files above. Both student and model-free builds passed strict C11 compilation on macOS. A temporary host harness validated Telemetry v1, simulated AI pause and resume, and SIGTERM with active faults. A scripted 285-tick run counted all 143 late wakes across five queue drops and a five-tick final batch fragment.
+  - Verification pending for these edits: Neon to rerun the live UDP suite and CTest on an unrestricted host, then request Opus review. The sandbox denied UDP binds in seven tests and shared-memory setup in `lungd_smoke`. The other five live tests and six CTests passed. Native QNX verification still requires `qcc`.
 
 ---
 
