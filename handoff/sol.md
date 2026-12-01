@@ -108,3 +108,15 @@ Read `AGENTS.md` and `docs/architecture.md` first.
 | Validation | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 5,000 |
 | Test | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 5,000 |
 | **Total** | **10,000** | **10,000** | **10,000** | **10,000** | **10,000** | **50,000** |
+
+
+**Review (Claude Opus, chat · 2026-12-01) · Verdict: SHIP (merged to main), 2 follow-ups for the full run**
+1. Correctness: the windowing (`start − 0.5 s`, 3 s), the 10-sample block mean, the split by `case_id % 10`, `pmus`
+   excluded from `x`, and the class quotas all match contract v1. Parity is reported on CPU and T4. I could not
+   rerun the torch tests here (no torch in my sandbox), so Neon re-runs `tests/test_parity_torch.py` on the Mac.
+2. Simplicity: fine. `--bundle` packaging is the only extra moving part, and it is justified by the Colab CLI
+   single-file upload.
+3. **Follow-up A (before the ~1M run):** cap breaths per case per class (for example ≤ 4). Today, early cases can fill a
+   class quota with many near-identical consecutive breaths, which lowers diversity and inflates test scores.
+4. **Follow-up B:** add `docs/dataset-card.md` with the counts per split and class, the regime mixture, and known
+   limitations (synthetic, single-compartment). Judges like honesty.
