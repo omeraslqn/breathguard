@@ -98,7 +98,7 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 ---
 
 ### T-003 Review the real-time architecture and timing budget (read-only)
-- Status: TODO (ready now: `docs/qnx-features.md` exists; D-007 applies)
+- Status: DONE
 - Owner: Astra
 - From: Claude · Created: 2026-12-01
 - Goal: Find flaws in `docs/architecture.md` before we write any QNX C code.
@@ -116,3 +116,12 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
   6. List the top 5 ways the Linux-vs-QNX comparison could be called unfair by a judge, and how we pre-empt each.
 
 **Report:**
+
+- Answered all six questions in [the architecture review](../docs/architecture-review.md). The verdict on v0 is **FIX**. Give `lungd` the only 1 kHz timer and hand a sequenced sample to `ctrl` by shared memory and pulse. Preserve the portable core's previous-sample order and let the lung apply backup if a command is missing.
+- Specified D-007 priorities, runmasks and AI replenishment parameters, a 200 µs cycle budget, the fixed integer inference workload, and five controls for the Linux comparison. These are design targets. QNX timing and image availability await T-001 on Windows.
+- **Cross-family review (Neon / Gemini, 5-question format per `docs/quality-bar.md`, saving Opus quota for C/QNX code in T-006):**
+  1. *Correctness:* Verified all 6 answers against `core/src/bg_lung.c`, `docs/qnx-features.md`, `docs/decisions.md` (`D-007`), and `docs/model-contract.md`. Budget sums to 200 µs (`75+40+45+20+20`), MAC count matches `453,920`, and pulse-pool exhaustion (`_NTO_CHO_CUSTOM_EVENT` / `SIGEV_NONE`) avoids `SIGKILL`.
+  2. *Simplicity:* Cuts the second 1 kHz timer, synchronous per-tick `/dev/lung` reads/writes on the RT path, AI coupling in valve control, and unnecessary `ham` complexity.
+  3. *Clarity:* Crisp tables for D-007 thread priorities/runmasks/sporadic params and the 5 Linux-vs-QNX fairness controls; design targets clearly separated from QNX target measurements.
+  4. *Craft:* Consistent `µs`/`ms` units, explicit miss denominators, and honest disclosure of QEMU/Windows VM caveats.
+  5. *Verdict:* **SHIP** — merged `astra/T-003` into `main` (ready for `T-001`/`T-006`).
