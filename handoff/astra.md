@@ -5,12 +5,19 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 
 ### T-012 Supervisor observes and records lungd backup entry
 
-- Status: TODO
-- Owner: Astra
+- Status: IN PROGRESS (implemented by Neon; awaiting Antigravity Claude cross-family review)
+- Owner: Neon (Antigravity Gemini)
 - From: Opus T-011 audit (C4) · Created: 2026-12-01
 - Goal: Make the plant's transition to timed backup visible in the supervisor log.
 - Done when: Stopping ctrl produces one supervisor event identifying lungd backup entry and the observed plant tick. Repeated reads during the same outage produce no duplicate events. The plant continues stepping independently.
 - Notes: Pre-READY non-126 crash recovery currently respawns every 10 ms without backoff (acceptable for demo; note or leave as intended). Also deferred from T-011 Opus round-2 audit: move `lungd --self-test` out into `tests/` and replace hard-coded pulse priority 59 in `bg_pulse_send` with a named constant.
+
+**Report:**
+- Updated [`qnx/supervisor/supervisor.c`](../qnx/supervisor/supervisor.c) to accept an optional second argument `[LUNG_PATH]` (e.g. `/dev/lung`), poll it non-blockingly (`O_RDONLY | O_NONBLOCK`) once per 10 ms cycle, parse `tick=` and `backup=`, and emit `backup source=lungd tick=<N>` exactly once per transition from normal (`backup=0`) to backup (`backup!=0`). Zero duplicate events are emitted across repeated reads during the same outage; resetting `backup=0` re-arms detection for future outages without touching `lungd` stepping.
+- Named the shared controller pulse priority `BG_CTRL_PRIORITY = 59` in [`core/src/platform_qnx.c`](../core/src/platform_qnx.c) (completing the deferred T-011 Opus cleanup) and documented `[LUNG_PATH]` in [`qnx/README.md`](../qnx/README.md).
+- Added [`tests/test_supervisor_backup.sh`](../tests/test_supervisor_backup.sh) and registered CTest `supervisor_backup` in [`CMakeLists.txt`](../CMakeLists.txt) (passes 10/10 runs verifying normal operation, initial `backup source=lungd tick=2680` emission, and zero duplicates across later backup ticks).
+- **Verification (macOS Apple Clang 21, `-std=c11 -Wall -Wextra -Wpedantic -Werror`):** clean out-of-tree CMake build, `ctest --output-on-failure` **6/6 PASS** (`nn_fixture`, `nn_student`, `lungd_smoke`, `boundary_parity`, `supervisor_restart`, `supervisor_backup` in `0.84 s`), `pytest tests/test_parity.py` **3/3 PASS**.
+- Committed and pushed on branch `neon/T-012` (not merged to `main` yet; awaiting Antigravity built-in Claude cross-family 5-question audit + merge).
 
 ---
 
