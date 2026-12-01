@@ -2,6 +2,15 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+> **2026-12-01 14:20 · Codex 5h quota exhausted** (Ömer). Until it resets (`/status` in Codex shows when):
+> - Do not dispatch Sol or Astra. Keep their tasks queued.
+> - Keep T-007's Colab run going and report its results. If you need code changes in `colab/train.py` before the
+>   quota resets, make them yourself (Hydrogen) and have Opus review them read-only.
+> - T-004 follow-ups A (cap breaths per case per class ≤ 4) and B (`docs/dataset-card.md`) move to **Neon/Hydrogen**.
+>   Sol reviews them when Codex is back.
+> - Work order now: (1) T-007 results, (2) T-010 dashboard, (3) T-004 follow-ups.
+> - Then stop and report. Claude (chat) is drafting the README, the Devpost text and the video script meanwhile.
+
 ### T-010 Dashboard round 2: same patient on both sides, make the failure visible in the waveform
 - Status: TODO
 - Owner: Neon (data, replay) → Claude Sonnet (visual) → Sol review
