@@ -100,3 +100,10 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
   does not (to be confirmed on the Antigravity Models & Usage page). Prefer Antigravity's Claude for heavy
   implementation and keep Claude Code CLI for reviews.
 - **By:** Ömer + Claude
+
+## D-011 · 2026-12-01 · Apache-2.0 license (repo stays private until submission)
+- **Decision:** Add the standard Apache License, Version 2.0 (`LICENSE`, Copyright 2026 Ömer Faruk Kızılaslanoğlu)
+  and document it in `README.md`. Keep the GitHub repository private for now and switch it to public right before
+  submission with Ömer's approval.
+- **Why:** Satisfies QNX Global Hackathon / Devpost open-source license rules without exposing work-in-progress early.
+- **By:** Ömer

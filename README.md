@@ -21,3 +21,7 @@ Status: in development for the [QNX Global Hackathon](https://qnx.devpost.com/),
 | `sim/` | Python reference lung and ventilator simulator |
 | `colab/` | GPU dataset generation and model training (Colab CLI) |
 | `qnx/` | Real-time C code for QNX 8.0 |
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
