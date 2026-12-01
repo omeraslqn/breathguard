@@ -193,68 +193,26 @@ static int poll_child(worker *w, const char *self, const char *path, uint64_t no
     return 0;
 }
 
-typedef struct {
-    bool in_backup;
-} lung_observer;
-
-static bool parse_u64_field(const char *text, const char *prefix, uint64_t *out)
+static void poll_lung(const char *lung_path, bool *in_backup)
 {
-    size_t len = strlen(prefix);
-    const char *cur = text;
-    while ((cur = strstr(cur, prefix)) != NULL) {
-        if (cur == text || cur[-1] == ' ' || cur[-1] == '\t' || cur[-1] == '\n') {
-            const char *val = cur + len;
-            if (*val >= '0' && *val <= '9') {
-                char *end = NULL;
-                errno = 0;
-                unsigned long long parsed = strtoull(val, &end, 10);
-                if (!errno && end != val &&
-                    (*end == '\0' || *end == ' ' || *end == '\n' || *end == '\r' || *end == '\t')) {
-                    *out = (uint64_t)parsed;
-                    return true;
-                }
-            }
-        }
-        cur += len;
-    }
-    return false;
-}
-
-static void poll_lung(lung_observer *obs, const char *lung_path)
-{
-    int fd;
-    do {
-        fd = open(lung_path, O_RDONLY | O_NONBLOCK);
-    } while (fd == -1 && errno == EINTR);
+    int fd = open(lung_path, O_RDONLY);
     if (fd == -1)
         return;
-
     char buf[512];
-    size_t total = 0;
-    while (total < sizeof buf - 1) {
-        ssize_t n = read(fd, buf + total, sizeof buf - 1 - total);
-        if (n > 0) {
-            total += (size_t)n;
-            continue;
-        }
-        if (n == -1 && errno == EINTR)
-            continue;
-        break;
-    }
+    ssize_t n = read(fd, buf, sizeof buf - 1);
     close(fd);
-    buf[total] = '\0';
-
-    uint64_t tick = 0, backup = 0;
-    if (!parse_u64_field(buf, "tick=", &tick) || !parse_u64_field(buf, "backup=", &backup))
+    if (n <= 0)
         return;
-    if (backup != 0) {
-        if (!obs->in_backup) {
-            obs->in_backup = true;
-            printf("backup source=lungd tick=%" PRIu64 "\n", tick);
-        }
-    } else {
-        obs->in_backup = false;
-    }
+    buf[n] = '\0';
+
+    uint64_t tick;
+    const char *backup = strstr(buf, " backup=");
+    if (sscanf(buf, "tick=%" SCNu64, &tick) != 1 || !backup)
+        return;
+    bool now_backup = backup[sizeof " backup=" - 1] != '0';
+    if (now_backup && !*in_backup)
+        printf("backup source=lungd observed_tick=%" PRIu64 "\n", tick);
+    *in_backup = now_backup;
 }
 
 static int supervise(const char *self, const char *path, const char *lung_path)
@@ -269,7 +227,7 @@ static int supervise(const char *self, const char *path, const char *lung_path)
     if (!err)
         err = bg_clock_now_ns(&clock, &poll_at);
     worker w = {0};
-    lung_observer lung_obs = {0};
+    bool lung_in_backup = false;
     if (!err)
         err = spawn_worker(&w, self, path, poll_at);
     while (!err && !stopping) {
@@ -286,7 +244,7 @@ static int supervise(const char *self, const char *path, const char *lung_path)
         poll_at += ((now - poll_at) / POLL_NS + 1) * POLL_NS;
         err = poll_child(&w, self, path, now);
         if (!err && lung_path)
-            poll_lung(&lung_obs, lung_path);
+            poll_lung(lung_path, &lung_in_backup);
     }
     if (w.pid > 0) {
         kill(w.pid, SIGKILL);

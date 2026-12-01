@@ -1,5 +1,6 @@
 #!/bin/sh
-# Verify that supervisor logs lungd backup entry once per outage with the tick.
+# Verify that supervisor logs lungd backup entry once per outage with the observed tick.
+# Host-only (CTest): fractional `sleep 0.05` is not POSIX; it spans several 10 ms supervisor polls.
 set -eu
 supervisor=$1
 worker=$2
@@ -42,7 +43,7 @@ update_lung() {
     expect 'spawn generation=1 pid=*'
     expect 'result generation=1 breath=1 class=0'
     update_lung 2680 1
-    expect 'backup source=lungd tick=2680'
+    expect 'backup source=lungd observed_tick=2680'
     update_lung 2690 1
     sleep 0.05
     update_lung 2700 1
