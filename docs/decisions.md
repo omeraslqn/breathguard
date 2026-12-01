@@ -49,3 +49,29 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
   - The C core must sit behind a thin platform layer: `platform_posix.c` for macOS and Linux, `platform_qnx.c` for QNX.
   - The timing claims we disclose will be "QNX on QEMU vs Linux VM on the same x86 host".
 - **By:** Ömer + Claude
+
+## D-007 · 2026-12-01 · No adaptive partitioning in QNX 8.0: use priorities and core pinning
+- **Context:** T-001a found that APS was removed in QNX OS 8.0 (see `docs/qnx-features.md`).
+- **Decision:** Isolation comes from three things instead of CPU-budget partitions:
+  1. Strict FIFO priorities: `lungd` and `ctrl` highest, then `supervisor`, then `aid`, with `telemetryd` and `chaos` lowest.
+  2. Core pinning with QNX runmasks: `ctrl` and `lungd` on a dedicated core, everything else on the remaining cores.
+  3. Optionally `SCHED_SPORADIC` for `aid`, so even a runaway AI is budget-limited.
+  - Priority inheritance on message passing is part of the story: a low-priority client can never block `ctrl`.
+- **Why:** This matches what QNX 8.0 actually ships. "Priority plus pinning plus priority inheritance" is also a
+  standard, credible real-time story.
+- **Consequences:**
+  - `docs/architecture.md` partition labels change.
+  - The demo's CPU hog runs at a lower priority on the shared cores.
+  - The judging map now cites priority inheritance, runmasks and sporadic scheduling, not APS.
+- **By:** Claude, from Neon's T-001a finding
+
+## D-008 · 2026-12-01 · Neon orchestrates Codex non-interactively
+- **Decision:** Sol and Astra are no longer run in interactive terminals. Neon starts them with
+  `codex exec --full-auto -m <model> -C <worktree> "<prompt>"` and reads the result from the repo.
+  - Each task gets its own git worktree under `../breathguard-worktrees/<branch>`, next to the main clone.
+  - Not under `/tmp`, which is wiped on reboot.
+  - Claude (chat) writes task cards. Neon dispatches them, verifies by build, test and timing, and merges to `main`
+    only after the cross-family review in AGENTS.md.
+- **Why:** Ömer should not need to babysit three terminals. Claude can only drive Antigravity's agent chat in the
+  background, not terminal UIs.
+- **By:** Ömer + Claude
