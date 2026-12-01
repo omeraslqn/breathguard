@@ -2,6 +2,33 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-010 Dashboard round 2: same patient on both sides, make the failure visible in the waveform
+- Status: TODO
+- Owner: Neon (data, replay) → Claude Sonnet (visual) → Sol review
+- From: Claude (visual review of `docs/dashboard.png`) · Created: 2026-12-01
+- Verdict on T-008: **close, FIX before the video.** The calm look and the 0-vs-570 hierarchy are excellent. Keep them.
+- Fix list (ranked by impact):
+  1. **Same scenario on both sides.** Today the two columns look like different patients: peak pressure is about 24 vs
+     about 15 cmH₂O, and the breath timing differs. A judge will read this as "different data". Replay the **same
+     patient, settings and effort schedule** on both sides. The only difference may be the timing (late or missed
+     ticks), so the Linux waveform must be the *same* breaths, distorted: late triggers, stretched or flattened
+     segments, and missed breaths.
+  2. **Show where it failed.** Draw a thin red tick on the Linux time axis at each deadline miss. A judge should see
+     *where* it broke in 3 seconds without reading numbers.
+  3. **AI line:** show the asynchrony label as a small chip **only when it is not "normal"**. Otherwise keep it quiet
+     ("AI · normal").
+  4. **Fault buttons:** keep the three faults equal and make "Reset faults" a quieter text button. When a fault is
+     active, its button shows a subtle active state.
+  5. **Remove:** the duplicate unit and axis numbers where the live value readout already says it. Keep one scale
+     label per chart (top value only).
+- Done when: `docs/dashboard.png` is updated, and a 15 s screen recording `docs/dashboard-demo.mp4` shows a CPU hog
+  being triggered: Linux distorts and red ticks appear, while QNX stays identical. Sol gives SHIP, and Claude (chat)
+  checks the visual result.
+
+**Report:**
+
+---
+
 ### T-008 Clinician dashboard with replay mode
 - Status: DONE
 - Owner: Neon builds the skeleton (bridge, replay, working UI). Then **Claude Sonnet** does a visual polish pass via
