@@ -65,7 +65,7 @@ class QuantizeExportTest(unittest.TestCase):
             self.assertIn("1/1 Test", result.stdout)
 
             # Verify bg_nn_quantize_input with the exported non-power-of-two input_scale
-            # on real physical float32 windows matches quantize.quantize_input bit-exactly.
+            # on synthetic physical float32 windows matches quantize.quantize_input bit-exactly.
             raw_windows = rng.normal(0.0, 20.0, size=(4, 4, 300)).astype(np.float32)
             expected_q = quantize.quantize_input(quantize.normalize(raw_windows), input_scale)
             raw_path = Path(tmp) / "raw.bin"

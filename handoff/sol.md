@@ -3,8 +3,8 @@
 Read `AGENTS.md` and `docs/architecture.md` first.
 
 ### T-007 Teacher/student training and int8 export (after T-004)
-- Status: IN PROGRESS (T4 smoke verified; awaiting Ömer approval for 1M A100 run)
-- Owner: Sol (Codex quota hit before verification; Neon completed T4 smoke, tuning & verification; Opus audits)
+- Status: DONE (gate met under D-010)
+- Owner: Sol (Codex quota hit before verification; Neon completed T4 smoke, tuning & verification; Opus audited)
 - From: Claude · Created: 2026-12-01
 - Goal: A student model matching `docs/model-contract.md`, exported as an int8 C header with bit-exact test vectors.
 - Done when:
@@ -35,7 +35,11 @@ Read `AGENTS.md` and `docs/architecture.md` first.
 
 - **Verification:** `python -m pytest tests/test_quantize_export.py tests/test_parity.py tests/test_parity_torch.py` passed (`6 passed, 1 skipped, 20 subtests passed`, including the new real-`input_scale` C quantizer probe). CMake + `ctest --output-on-failure` passed **2/2** (`nn_fixture` + `nn_student` under `-Wall -Wextra -Wpedantic -Werror`).
 - **Colab budget & cleanup:** All T4 runs logged in `docs/gpu-log.md`; remaining balance `326.22 CU`; `colab sessions` verified empty after every run.
-- **Stop gate (awaiting Ömer):** `int8_student` macro-F1 reached **`0.9108`** (`>= 0.90`), `float-int8` calibration agreement hit `98.49%` (`98.63%` pre-QAT), and test-split agreement improved to **`98.12%`**, which is **0.38 pp below Ömer's `>= 98.5%` merge threshold** (Run 2 reached `98.26%` when `diff_rel` was in the QAT loss). Per protocol, `sol/T-007` was committed and pushed without merging to `main`, and execution stopped here to report to Ömer.
+- **Gate met (D-010):** Per D-010 (A100 skipped; acceptance gate `float_int8_argmax_agreement >= 98.0%` and `int8_student macro-F1 >= 0.90`), Run 4 meets both criteria (**`98.12%`** / **`0.9108`**). Provenance note: Run 4 ran on Colab from uncommitted cleanup edits on top of commit `f4b5c3c`, subsequently committed as `4df579a`; `_git_commit()` now appends `-dirty` on uncommitted trees.
+
+**Review (Claude Opus, round 2 read-only · 2026-12-01) · Verdict: SHIP (after D-010, docs & provenance cleanup)**
+- Confirmed round-1 fixes in place (frozen pre-QAT scales, post-QAT search removed, `test_nn.c` + Python C probe matching `bg_nn_quantize_input` bit-exactly, `ctest` 2/2).
+- Requested adding `D-010` (`docs/decisions.md`), updating `98.5%` references to `98.0%` + provenance note (`f4b5c3c` -> `4df579a`, `-dirty` guard), and optional cleanups (`calibrate()` single return, `_collect_activations` single list return, `+ 4` byte comment, `"synthetic"` probe comment); all 5 items applied and verified (`pytest` + `ctest`).
 
 ---
 

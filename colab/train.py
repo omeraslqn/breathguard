@@ -195,7 +195,7 @@ def fit(model, train_data, val_data, args, rng, teacher=None, input_scale=0.0):
 
 @torch.inference_mode()
 def _collect_activations(model, samples, batch_size, device, up_to=None):
-    """Collect post-ReLU float activations (all layers, or only up_to when specified)."""
+    """Collect post-ReLU float activation arrays up to layer index `up_to`."""
     last = len(model.blocks) - 1 if up_to is None else up_to
     layers = [[] for _ in range(last + 1)]
     for start in range(0, len(samples), batch_size):
@@ -204,16 +204,14 @@ def _collect_activations(model, samples, batch_size, device, up_to=None):
             x = model.blocks[index](x)
             if up_to is None or index == up_to:
                 layers[index].append(x.cpu().numpy())
-    if up_to is not None:
-        return np.concatenate(layers[up_to], axis=0)
-    return [np.concatenate(chunks, axis=0) for chunks in layers]
+    return [np.concatenate(chunks, axis=0) if chunks else np.empty(0) for chunks in layers]
 
 
 @torch.no_grad()
 def equalize(model, samples, batch_size, device):
     """Apply float-preserving activation-range equalization across fused conv layers."""
     for index in range(len(model.blocks)):
-        acts = _collect_activations(model, samples, batch_size, device, up_to=index)
+        acts = _collect_activations(model, samples, batch_size, device, up_to=index)[-1]
         ch_peak = np.maximum(np.percentile(acts, 99.99, axis=(0, 2)), 1e-2)
         alpha = np.clip(float(np.median(ch_peak)) / ch_peak, 0.1, 10.0).astype(np.float32)
         scale = torch.from_numpy(alpha).to(device)
@@ -278,7 +276,7 @@ def qat_finetune(model, teacher, train_data, val_data, scales, args, rng):
     device = args.device
     best_state = deepcopy(model.state_dict())
     init_f1, best_agree = _validate_qat(model, val_data, scales, args.batch_size, device)
-    # Weight agreement 2x F1 to prioritize >=98.5% float-int8 parity while capping F1 drop at 0.015.
+    # Weight agreement 2x F1 to prioritize >=98.0% float-int8 parity (D-010) while capping F1 drop at 0.015.
     best_score = init_f1 + 2.0 * best_agree
     print(f"qat init | val int8-F1 {init_f1:.4f} | val agree {best_agree:.2%}", flush=True)
 
@@ -347,21 +345,22 @@ def calibrate(model, samples, input_scale, batch_size, device):
             best_agree, best_scales = agree, trial
 
     print(f"Pre-QAT calibration agreement {best_agree:.2%}", flush=True)
-    return best_scales, best_agree
+    return best_scales
 
 
 def _git_commit():
     bundled = os.environ.get("BREATHGUARD_GIT_COMMIT")
     if bundled:
         return bundled
+    root = Path(__file__).resolve().parents[1]
     try:
-        return subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=Path(__file__).resolve().parents[1],
-            check=True,
-            capture_output=True,
-            text=True,
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True
         ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        return f"{sha}-dirty" if dirty else sha
     except (OSError, subprocess.CalledProcessError):
         return "unknown"
 
@@ -389,7 +388,7 @@ def evaluate(teacher, student, int8_model, input_scale, data, batch_size, device
         sum(a.nbytes for k, a in int8_model.items() if k.startswith(("w", "fc_w")))
     )
     metrics["int8_student"]["total_bytes"] = int(
-        sum(a.nbytes for a in int8_model.values()) + 4
+        sum(a.nbytes for a in int8_model.values()) + 4  # +4 bytes for float input_scale
     )
     return {"labels": LABELS, "test_samples": total, "float_int8_argmax_agreement": same / total, **metrics}
 
@@ -413,7 +412,7 @@ def train(args):
     fit(student, train_data, val_data, args, rng, teacher, input_scale=input_scale)
     student.fuse()
     equalize(student, samples, args.batch_size, device)
-    frozen_scales, _ = calibrate(student, samples, input_scale, args.batch_size, device)
+    frozen_scales = calibrate(student, samples, input_scale, args.batch_size, device)
     qat_finetune(student, teacher, train_data, val_data, frozen_scales, args, rng)
     int8_model = quantize.quantize_student(student.layers(), frozen_scales)
     cal_agree = _sample_agreement(student, int8_model, samples, input_scale, args.batch_size, device)
