@@ -52,7 +52,7 @@ static int check_prediction(size_t v, const int32_t logits[5], int prediction)
 
 static int test_physical_window(bg_nn_model model)
 {
-    const size_t v = 4; /* First seeded random window in the fixture. */
+    const size_t v = 4; /* A non-edge-case window in the test vectors. */
     const float units[4] = {40.0f, 2.0f, 1.0f, 1.0f};
     float window[4][300];
     int8_t x[4][300];

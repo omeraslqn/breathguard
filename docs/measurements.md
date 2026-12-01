@@ -23,7 +23,9 @@ cmake --build "$build_dir" --target bg_rt_demo
 
 | Platform | Compiler | Classifications | Median | Observed maximum |
 | --- | --- | ---: | ---: | ---: |
-| macOS 27.2.1 (26B131), arm64 | Apple Clang 21.0.0, `-O2` | 10,000 | 25,000 ns | 758,166 ns |
+| macOS 27.2.1 (26B131), arm64 | Apple Clang 21.0.0, `-O2` (Astra initial) | 10,000 | 25,000 ns | 758,166 ns |
+| macOS 27.2.1 (26B131), arm64 | Apple Clang 21.0.0, `-O2 -Wpedantic` (Neon verify) | 10,000 | 24,917 ns | 145,833 ns |
+| Ubuntu 24.04 x86_64 (Colab CPU VM) | GNU GCC 13.3.0, `-O2 -Wpedantic` (Neon verify) | 10,000 | 442,482 ns | 2,766,502 ns |
 
 One run under the default scheduler cycled through the 32 prequantized windows in
 `tests/nn_fixture.h` with the fixture weights. The monotonic clock bracketed each

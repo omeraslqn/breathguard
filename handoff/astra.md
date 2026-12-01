@@ -36,7 +36,11 @@ ambiguous, stop and ask in `handoff/claude.md`. Do not guess.
 - Isolated the quantizer test from the tie test in `tests/test_nn.c`. A mutable physical window now passes through quantization and classification, with all five logits and the class checked against the reference.
 - Enabled CTest directly and added `-Wpedantic` in `CMakeLists.txt`. Removed the vector-count macro from `tests/nn_vectors.h` and used array sizes in the test and `tests/bg_nn_bench.c`. Updated `docs/measurements.md` to explain the original timing spread and removed the checksum sentence.
 - Apple Clang 21 built every target with `-std=c11 -Wall -Wextra -Wpedantic -Werror`. CTest passed all 32 fixture vectors and the mutable-window test. A temporary fixture copy at the student export path triggered reconfiguration and both tests passed. The macOS benchmark completed 10,000 calls with a 29,458 ns median and a 105,041 ns observed maximum.
-- GNU GCC and qcc are unavailable on this Mac. Neon owns independent verification and the Opus re-review before merge.
+
+**Neon verification & Opus audit (2026-12-01):**
+
+- Neon verified `-std=c11 -Wall -Wextra -Wpedantic -Werror` on **Apple Clang 21.0.0** (`ctest nn_fixture`: 1/1 passed; `pytest tests/test_parity.py`: 3/3 passed; `bg_nn_bench`: 24,917 ns median, 145,833 ns max) and on **GNU GCC 13.3.0** (Ubuntu 24.04 CPU Colab VM, session terminated afterwards: CMake build + `ctest` passed; `bg_nn_bench`: 442,482 ns median, 2,766,502 ns max).
+- **Claude Opus** re-audited commit `952a672` (`--permission-mode plan`) and returned **Verdict: SHIP** (all 5 prior FIX items resolved; zero blocking issues). Merged `astra/T-009` to `main`.
 
 ---
 
