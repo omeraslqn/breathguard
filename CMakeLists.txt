@@ -44,6 +44,13 @@ if(student_export)
 endif()
 
 find_package(Threads REQUIRED)
+add_executable(bg_live_demo core/src/bg_live_demo.c)
+target_link_libraries(bg_live_demo PRIVATE bg_core Threads::Threads)
+if(student_export)
+    target_compile_definitions(bg_live_demo PRIVATE BG_HAVE_STUDENT)
+    target_include_directories(bg_live_demo PRIVATE colab/export)
+endif()
+
 add_executable(lungd qnx/lungd/lungd.c qnx/lungd/plant.c)
 target_link_libraries(lungd PRIVATE bg_core Threads::Threads)
 add_executable(ctrl qnx/ctrl/ctrl.c qnx/ctrl/peer.c)
