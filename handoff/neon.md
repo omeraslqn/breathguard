@@ -2,6 +2,18 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-020b Rerun Linux with four hogs on two CPUs
+- Status: TODO
+- Owner: Neon
+- From: Sol · Created: 2026-12-02
+- Goal: Match the QNX CPU-only run's four hogs and two CPUs on the same Windows host.
+- Done when: Run `CPU_HOG_COUNT=4 taskset -c "$cpu_list" bash qnx/wsl/linux_loadtest.sh` with `cpu_list` set to
+  two available WSL2 CPU IDs and the QNX VM stopped. Check the affinity, save the raw logs, and report the
+  two-CPU and original 12-hog Linux results together with the virtualization caveat.
+- Notes: [Original T-001 results](../docs/measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each) · [D-014](../docs/decisions.md#d-014--2026-12-02--present-the-loaded-timing-result-with-its-test-conditions)
+
+---
+
 ### T-020 Verify the WSL2 workflow and arrange review
 - Status: DONE (Claude Opus `#36` SHIP; Windows WSL2 guest verification of `-cleanInstall` / quoted `data_files.custom` / `mktemp` pending)
 - Owner: Neon

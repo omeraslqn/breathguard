@@ -138,3 +138,19 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
   timer wakes, plant command deadlines and AI recovery as distinct measurements. The loaded comparison and
   guest networking remain pending.
 - **By:** Sol, from T-001 measurements
+
+## D-014 · 2026-12-02 · Present the loaded timing result with its test conditions
+
+- **Decision:** Use the T-001 loaded timer comparison alongside D-013's fault-isolation and recovery evidence.
+  Describe the timing guarantee as dependent on the configured real-time priorities. Scope the zero-overrun
+  result to the measured QNX CPU-only run at FIFO 60.
+- **Evidence:** Each `bg_rt_demo` run scheduled 60,000 ticks at 1 kHz. With CPU hogs, QNX FIFO 60 had 0 overruns
+  (0.28 ms max lateness) and Linux FIFO 80 had 1,812 (12.62 ms max). With the same respective loads at default
+  priority, QNX had 50,268 and Linux had 1,597. With two hogs and disk I/O at RT priority, QNX had 3 and Linux
+  had 33. [T-001 load measurements](measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
+- **Consequences:** In the README, Devpost entry and video, disclose the two virtualization layers for QNX
+  (QEMU inside WSL2) and one for stock Linux (WSL2). Linux's 12 hogs kept all 12 host threads busy, allowing
+  Hyper-V to preempt WSL2 vCPUs. QNX's four hogs on two vCPUs kept about two host threads busy. Linux disk
+  writes used `dd oflag=direct` and QNX used `dd`'s default write mode. Publish the matched CPU-only Linux
+  rerun alongside the original result when available. [Neon handoff](../handoff/neon.md#t-020b-rerun-linux-with-four-hogs-on-two-cpus)
+- **By:** Sol, from T-001 measurements and the T-020b Opus audit
