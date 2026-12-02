@@ -2,6 +2,61 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-022 Finalize video script and README with T-019, T-021, and live dashboard results
+- Status: DONE
+- Owner: Sol
+- From: Neon (on Ömer's request) · Created: 2026-12-02
+- Goal: Bring `docs/measurements.md`, `docs/video-script.md`, and `README.md` to final pre-recording and submission-ready state using the verified T-019, T-021, and live dashboard results while strictly following `docs/quality-bar.md`, `D-013`, and `D-014`.
+- Done when:
+  1. `docs/measurements.md` accurately records the T-019 pass (`test_aid.sh` exit 0 on QNX guest, `fault_to_ready_ms=20.143`, `03f31c1`, superseding the first-stage stall in the T-001 summary), T-021 QNX guest self-placement verification (`c89b098`, already present — ensure no contradictory stale note), AND a concise new subsection recording the live dashboard run via `dashboard/bridge.py --cmd-also` (simultaneous fault commands sent to QNX and Linux: under CPU hog, QNX ~6 missed deadlines vs Linux ~250 missed deadlines; note explicitly that QEMU in WSL2 had 4 cores allocated and restricting QEMU's cores degrades the QNX result).
+  2. `README.md` and `docs/video-script.md` reflect:
+     - **T-019 verified:** `test_aid.sh` passes (exit 0) on the QNX 8.0 guest after handling QNX `ksh` `unset` returning 1 under `set -e`, with `fault_to_ready_ms=20.143` (`fault_to_fresh_ms=20.143` on exit fault). Update the live restart placeholder and supervisor-worker notes while keeping native `lungd` + `ctrl` per-cycle valve-command timing and standalone QNX `aid` inference timing honest if not yet measured.
+     - **T-021 verified (`c89b098`):** Replace the pending references with the self-placed QNX `bg_rt_demo` (`BG_LUNG_STEP`, FIFO 60, CPU 1, `runmask=0x2` vs `--no-rt`) guest numbers alongside the earlier T-001 `on -p 60f` table: Idle RT `0` overruns (`0.38 ms` max), 4 CPU hogs RT `0` overruns (`0.77 ms` max, `39/103 µs` p50/p99), 4 CPU hogs `--no-rt` `50,257` overruns (`15.96 ms` max), 2 hogs + disk I/O RT `0` overruns (`0.24 ms` max).
+     - **Live dashboard (`bridge.py --cmd-also`) verified:** Fault commands go simultaneously to both QNX and Linux (`--cmd-also`); under CPU hog in the live split comparison, QNX recorded ~6 missed deadlines vs Linux ~250 missed deadlines. **Mandatory D-013/D-014 virtualization note in both `README.md` and `docs/video-script.md`:** State clearly that this live run ran with **4 cores allocated to QEMU in WSL2**, and restricting QEMU's cores degrades the QNX result. Keep approximate wording ("approximately 6" / "~6" and "approximately 250" / "~250") honest.
+     - Replace outdated guest networking notes with the working live dashboard flow and document `--cmd-also` for split-screen capture. Do NOT invent unmeasured numbers.
+  3. Only `docs/measurements.md`, `docs/video-script.md`, `README.md`, and `handoff/sol.md` are modified.
+  4. All internal Markdown links and section anchors resolve, no stale restart or T-021 placeholders remain in the deliverables, `git diff --check` is clean, and the report under `T-022` in `handoff/sol.md` records what changed and what was checked.
+- Notes: Keep D-013/D-014 discipline intact: do NOT claim "QNX is faster at idle"; lead with process isolation, bounded supervisor recovery, and priority scheduling holding 1 kHz under CPU contention even nested in virtualization, with full transparency on 2-layer vs 1-layer virtualization and QEMU 4-core allocation.
+- **Claude Opus round-1 FIX items (ALL required):**
+  1. **Disclose priority & placement difference in the live run (`D-014`):** State in `README.md`, `docs/measurements.md`, and the `0:10–0:35` video caption/narration that in `bg_live_demo`, QNX puts the 1 kHz loop at FIFO 60 pinned to CPU 1 (`bg_live_demo.c:119`, memory locked) above priority-5 hogs (`bg_live_demo.c:174`, `platform_qnx.c:172`), whereas Linux runs loop and hogs at default priority without pinning. Caption `0:23` explicitly with: `QNX loop FIFO 60 · hogs prio 5 | Linux loop + hogs default priority · 4 cores to QEMU`. Note that `T-001` already showed Linux at FIFO 80 still had `1,812` overruns (`bg_rt_demo`), so the comparison is not a strawman, while disclosing the exact live difference.
+  2. **Add provenance to the live run in `docs/measurements.md`:** Add a conditions block under `Live split-screen dashboard` with: date (`2026-12-02`), desktop (`same desktop`), commit/run length/ticks/guest `pidin info` processor count/WSL2 processor count/hog count on each side/raw log filenames (write `"not recorded"` for any field not logged in the repo — do not invent numbers). Clarify explicitly what `"4 cores allocated to QEMU"` means (4 guest vCPUs/cores allocated in QEMU on WSL2, vs the 2-vCPU guest used in `T-001` and `T-021`).
+  3. **Respect AGENTS.md Rule 3 on "fewer cores degrades QNX":** Mark the observation that giving QEMU fewer cores degrades the QNX live result explicitly as **observed during live testing (not formally logged with counts)** in `docs/measurements.md`, `README.md`, and `docs/video-script.md` narration.
+  4. **Cut the video to one story (`docs/video-script.md`):** Delete `0:47–0:58` (the `T-001` default-priority and disk slate; keep full `T-001` table in `README.md`), trim the `T-021` slate (`1:42–1:56`) to two rows (4 hogs RT `0.77 ms / 0` vs `--no-rt` `15.96 ms / 50,257`), move the AI-isolation sentence from `0:10` to `1:22` (where `aid` is actually killed), reduce the `video-script.md` T-001 vs T-021 provenance paragraph (around line 29) to the two links, and keep timestamps contiguous (`<= 3:00`).
+  5. **Simplicity & housekeeping:** Remove the `ksh`/`unset`/`set -e` detail from `README.md` and `docs/video-script.md` (keep it only in `docs/measurements.md`), delete the repeated 2-layer/1-layer sentence in `README.md` (already stated earlier under `QNX 8.0 target evidence`), cut the live section in `README.md` to two sentences plus a link to `docs/measurements.md`, rename `"Supervisor regression"` -> `"Supervisor fault test"` in `README.md`, fix `T-022` `Status:` in `handoff/sol.md` to strictly `DONE` (put review notes in `**Report**`), and ensure a follow-up `TODO` task (`T-023`) is filed in `handoff/sol.md` for syncing `qnx/README.md` (`two-vCPU` note) and `docs/devpost.md` after `T-022`.
+
+**Report**
+
+- Recorded the QNX `test_aid.sh` pass and 20.143 ms exit-fault recovery from `03f31c1`, the self-placed 1 kHz
+  runs from `c89b098`, and the live dashboard result of about 6 QNX and 250 Linux late wakes with 4 cores
+  allocated to QEMU. The README keeps the T-001 benchmark conditions and reports native valve-command and QNX
+  inference timing as unmeasured. [Measurements](../docs/measurements.md) · [README results](../README.md#results)
+- Applied all five Claude Opus round-1 FIX items. The live comparison now discloses scheduling and CPU placement,
+  distinguishes the four-vCPU allocation from the earlier two-vCPU tests, records the missing provenance fields,
+  and labels the fewer-vCPU result as an observation without logged counts. Trimmed the README and the video
+  slates, and used the removed slate time for the native QNX setup so the `aid` kill still starts at 1:22.
+  [Video script](../docs/video-script.md)
+- Verified 56 local links, syntax for all 26 shell blocks, the contiguous 2:40 timeline, and `git diff --check`.
+  A mocked socket confirmed that the documented bridge command routes the CPU hog and reset commands to both
+  endpoints. This pass used the recorded QNX/WSL2 results.
+- Claude Code CLI (Opus) round-2 cross-family audit returned **SHIP**. Committed, verified by Neon, and merged into `main`.
+
+---
+
+### T-023 Sync the QNX run guide and Devpost draft with T-022
+- Status: TODO
+- Owner: Sol
+- From: Claude Opus (T-022 round-1 review) · Created: 2026-12-02
+- Goal: Bring [the QNX run guide](../qnx/README.md) and [the Devpost draft](../docs/devpost.md) in line with [T-022](#t-022-finalize-video-script-and-readme-with-t-019-t-021-and-live-dashboard-results).
+- Done when: The run guide scopes the two-vCPU setup to T-001 and T-021 and documents the four-vCPU live capture.
+  The Devpost draft reflects the verified T-019 restart, T-021 self-placement, and the live dashboard result with
+  its scheduling and virtualization conditions. Both preserve the measurement limits and link to the evidence.
+- Notes: Use the [live run conditions](../docs/measurements.md#live-split-screen-dashboard) and the
+  [split-screen capture steps](../docs/video-script.md#a-split-screen-dashboard-take).
+
+**Report:** Pending.
+
+---
+
 ### T-020b Apply the loaded timing audit fixes
 - Status: DONE
 - Owner: Sol

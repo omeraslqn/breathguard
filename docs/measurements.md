@@ -47,9 +47,9 @@ cmake --build "$build_dir" --target bg_nn_bench
 ## T-001 — first QNX 8.0 target runs (2026-12-02, Windows desktop)
 
 Host: Intel i5-11400F, 16 GB, Windows 11 → WSL2 Ubuntu 26.04 (KVM available). QNX SDP 8.0 (Build 141) installed in WSL2.
-Target: `mkqnximage --type=qemu --arch=x86_64` (2 vCPU, 1 GB). Binaries built with `qcc -Vgcc_ntox86_64` via `qnx/cmake/qnx-x86_64.cmake` and injected through `local/snippets/data_files.custom` (no guest networking yet: vtnet0 only has a 169.254.x link-local address).
+Target: `mkqnximage --type=qemu --arch=x86_64` (2 vCPUs, 1 GB). Binaries built with `qcc -Vgcc_ntox86_64` via `qnx/cmake/qnx-x86_64.cmake` and staged through `local/snippets/data_files.custom`.
 
-**Nesting caveat:** QNX runs inside QEMU inside the WSL2 VM (two virtualization layers); Linux runs directly in WSL2 (one layer). The comparison below is therefore biased *against* QNX and must be disclosed as such.
+QNX ran in QEMU inside WSL2 (two virtualization layers). Linux ran directly in WSL2 (one layer).
 
 | Run (idle, 60 s, 1 kHz, `bg_rt_demo`) | p50 | p99 | max | overruns |
 | --- | ---: | ---: | ---: | ---: |
@@ -58,18 +58,18 @@ Target: `mkqnximage --type=qemu --arch=x86_64` (2 vCPU, 1 GB). Binaries built wi
 | Linux WSL2, `chrt -f 80` | 130 µs | 141 µs | 0.22 ms | 0 |
 | (macOS baseline, earlier, no RT) | 208 µs | 286 µs | 13.76 ms | 182 |
 
-Honest reading: idle, an RT-prioritised Linux in WSL2 beats nested QNX on raw lateness. Our claim must not be "QNX is faster"; it is fault isolation + bounded recovery (below) while still holding 1 kHz under virtualization. Loaded comparison (CPU hog / kill-AI) still TODO.
+At idle, Linux with FIFO priority 80 recorded lower wake lateness than either QNX run.
 
 Other guest results:
 - `pidin info`: `CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB`, 2 processors.
 - `test_lungd_smoke`: pass (silent). `test_boundary_parity`: normal-17 / double_trigger-1 / delayed_cycling-2, 12000 ticks each, max waveform error 0, identical breath boundaries.
 - `test_supervisor.sh`: pass. Recovery: exit fault → ready 10.0 ms; stall fault → ready 139.9 ms; exit → ready 150.0 ms; fault → first fresh result 349.9 ms.
 - `./supervisor ./aid`: runs continuously, results breath=1..644+ with classes 0–4 from the demo windows.
-- `test_aid.sh`: **stalls in its first (standalone) stage** — no 3×24-byte READY/BEGIN/RESULT records arrive on QNX with `BG_AID_PERIOD_MS=60000`. See handoff/astra.md T-019.
+- `test_aid.sh`: passed on the QNX guest after the shell fix in `03f31c1`. The exit fault reached both READY and the first fresh result in 20.143 ms. [T-019 guest verification](#t-019-guest-verification-2026-12-02-same-desktop)
 
 ### T-001 load comparison (same desktop, 60 s × 1 kHz `bg_rt_demo` each)
 
-The CPU load used 12 normal-priority `yes` processes on Linux and four shell busy loops on the two-vCPU QNX guest. The disk load used a `dd` loop with 64 KiB blocks. For the RT rows below, Linux used `chrt -f 80` and QNX used `on -p 60f` to launch the original demo at FIFO priority 60.
+The CPU load used 12 normal-priority `yes` processes on Linux, keeping all 12 host threads busy, and four shell busy loops on the two-vCPU QNX guest, keeping about two host threads busy. The disk load used a `dd` loop with 64 KiB blocks. Linux used `oflag=direct` and QNX used the default write mode. For the RT rows below, Linux used `chrt -f 80` and QNX used `on -p 60f` to launch the original demo at FIFO priority 60.
 
 | Scenario | Linux WSL2 max / overruns | QNX 8.0 (QEMU in WSL2) max / overruns |
 | --- | ---: | ---: |
@@ -82,15 +82,24 @@ p50/p99 (µs) — Linux: idle RT 128/141, hogs RT 8/2,943, hogs default 59/2,840
 
 Under CPU contention, the Linux FIFO-80 run recorded 1,812 of 60,000 wakes at least 1 ms late (maximum 12.62 ms). The QNX FIFO-60 run recorded zero (maximum 0.28 ms), and the QNX default-priority control recorded 50,268.
 
-For a new guest run, start `sh /data/loadtest.sh` from a default-priority shell. It runs `./bg_rt_demo` directly for the RT cases. The demo applies `BG_LUNG_STEP` (FIFO 60, CPU 1, runmask `0x2`), locks process memory and prefaults the stack before arming the timer. With the same CPU hogs still running, the script uses `./bg_rt_demo --no-rt` to inherit the shell's scheduling and skip memory locking. The table predates this change. The Linux probe is `qnx/wsl/linux_loadtest.sh`.
+For a new guest run, use the [T-021 self-placement procedure](#t-021-guest-verification-2026-12-02-same-desktop). The Linux probe is `qnx/wsl/linux_loadtest.sh`.
 
 ### T-019 guest verification (2026-12-02, same desktop)
 
-`sh /data/test_aid.sh ./supervisor ./aid` first exited 1 with no message on the QNX 8.0 guest. A `sh -x` trace stopped right after `unset BG_AID_WINDOWS BG_AID_PERIOD_MS`: QNX `ksh` returns 1 when unsetting a variable that was never set (`sh -c 'unset X; echo $?'` prints `1`), and `set -e` ends the script. With that line made tolerant, the full test exits 0 on the guest. The supervised detector recovered from an exit fault with `fault_to_ready_ms=20.143` and `fault_to_fresh_ms=20.143`. The `Invalid argument (need whole float32 [4][300] windows)` and `supervisor: Exec format error` lines come from the test's negative cases for partial and writerless input.
+From `/data`, `sh test_aid.sh ./supervisor ./aid` exited 0 on the QNX 8.0 guest after `03f31c1` handled
+QNX `ksh` returning 1 for `unset` on an absent variable under `set -e`. The test used exported demo windows
+and sent `SIGKILL` to the first `aid` worker after it returned a result. From the detected exit fault, the
+supervisor logged `fault_to_ready_ms=20.143` and `fault_to_fresh_ms=20.143`. The `Invalid argument
+(need whole float32 [4][300] windows)` and `supervisor: Exec format error` lines come from the test's
+negative cases for partial and writerless input.
 
 ### T-021 guest verification (2026-12-02, same desktop)
 
-Built with `qcc -Werror` from `astra/T-021-rt-demo-role` merged onto `main` (`1dd7450`), then run as `sh /data/loadtest.sh` from a default-priority QNX shell. `bg_rt_demo` printed its own placement: `role=BG_LUNG_STEP policy=SCHED_FIFO priority=60 runmask=0x2` for the RT rows and `role=default` for `--no-rt`. Each row is 60,000 ticks at 1 kHz.
+Guest verification was recorded in `c89b098` after a `qcc -Werror` build of `astra/T-021-rt-demo-role`
+on top of `main` at `1dd7450`. From a default-priority QNX shell, `sh /data/loadtest.sh` ran 60,000 ticks at
+1 kHz per row. For RT runs, `bg_rt_demo` printed `role=BG_LUNG_STEP policy=SCHED_FIFO priority=60 runmask=0x2`
+(CPU 1) after applying the role. It locks memory and prefaults the stack before arming the timer. With the same
+four hogs running, `--no-rt` reported `role=default`, inherited the shell's scheduling and skipped memory locking.
 
 | Scenario (QNX 8.0, QEMU in WSL2) | p50 / p99 (µs) | max | overruns |
 | --- | ---: | ---: | ---: |
@@ -102,3 +111,32 @@ Built with `qcc -Werror` from `astra/T-021-rt-demo-role` merged onto `main` (`1d
 This matches the earlier `on -p 60f` table: zero overruns under CPU load once the demo places itself, and about 50k with the same load at default priority. The disk-I/O row improved from 3 to 0 overruns.
 
 The guest copy of `loadtest.sh` first failed in QNX `ksh` with `@: parameter not set` (`"$@"` with no arguments under `set -u`). Commit `55070b1` uses `${1+"$@"}`. The run above used the same script with `set -e` in place of `set -eu`.
+
+## Live split-screen dashboard
+
+Both `bg_live_demo` instances streamed to the dashboard while `dashboard/bridge.py --cmd-also` sent the CPU hog
+command to QNX and Linux from a single click. Under CPU hog, the dashboard showed **approximately 6 missed
+deadlines on QNX** and **approximately 250 on stock Linux**. The counters track timer wakes at least 1 ms late
+on each 1 kHz demo loop. Native `lungd` + `ctrl` per-cycle valve-command timing remains unmeasured.
+
+| Run condition | Recorded value |
+| --- | --- |
+| Date and host | 2026-12-02, same desktop as T-001 and T-021 |
+| QNX 8.0 allocation | 4 guest vCPUs in QEMU on WSL2 (two virtualization layers). T-001 and T-021 used a two-vCPU guest. |
+| Stock Linux environment | Directly in WSL2 (one virtualization layer) |
+| Live build commit | not recorded |
+| Run length | not recorded |
+| Tick count | not recorded |
+| QNX guest `pidin info` processor count | not recorded |
+| WSL2 processor count | not recorded |
+| QNX CPU hog count | not recorded |
+| Linux CPU hog count | not recorded |
+| Raw log filenames | not recorded |
+
+On QNX, `bg_live_demo` pinned the memory-locked 1 kHz loop to CPU 1 at FIFO 60. It pinned the priority-5
+hogs to CPU 0. On Linux, the loop and hogs ran at default priority without pinning.
+[Loop setup](../core/src/bg_live_demo.c#L119) · [Hog setup](../core/src/bg_live_demo.c#L174) · [QNX role priorities and placement](../core/src/platform_qnx.c#L172)
+
+During live testing, QNX timing worsened when QEMU was given fewer vCPUs. Counts for that change were not
+formally logged. In the separate T-001 `bg_rt_demo` CPU-hog run, Linux at FIFO 80 recorded 1,812 overruns
+in 60,000 ticks. [T-001 load comparison](#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each) · [Live capture commands](video-script.md#a-split-screen-dashboard-take)
