@@ -82,7 +82,8 @@ record_size() {
 }
 
 stage='standalone READY/BEGIN/RESULT'
-unset BG_AID_WINDOWS BG_AID_PERIOD_MS
+# QNX ksh returns 1 when unsetting a variable that was never set; keep set -e quiet.
+unset BG_AID_WINDOWS BG_AID_PERIOD_MS 2>/dev/null || :
 : >"$dir/records"
 BG_AID_PERIOD_MS=60000 "$aid" 1 >"$dir/records" &
 pid=$!

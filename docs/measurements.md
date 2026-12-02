@@ -81,3 +81,7 @@ Load generators: busy-loop CPU hogs at normal priority (Linux: `yes`×nproc=12; 
 p50/p99 (µs) — Linux: idle RT 128/141, hogs RT 8/2,943, hogs default 59/2,840, I/O RT 44/113. QNX: idle RT 197/258, hogs RT 36/102, hogs default 3,945/7,959, I/O RT 58/552.
 
 Reading: idle, both hold 1 kHz. Under CPU contention, the RT-prioritised Linux task missed 1,812 of 60,000 periods (worst 12.6 ms) while the QNX FIFO-60 task missed **none** (worst 0.28 ms) — even though QNX is one virtualization layer deeper. Without a real-time priority QNX degrades too (50k misses): the guarantee comes from QNX priority scheduling, which is exactly why BreathGuard assigns D-007 priorities. Note `bg_rt_demo` does not call `bg_qnx_set_role` itself; the QNX runs used `on -p 60f` (fix tracked as T-021).
+
+### T-019 guest verification (2026-12-02, same desktop)
+
+`sh /data/test_aid.sh ./supervisor ./aid` first exited 1 with no message on the QNX 8.0 guest. A `sh -x` trace stopped right after `unset BG_AID_WINDOWS BG_AID_PERIOD_MS`: QNX `ksh` returns 1 when unsetting a variable that was never set (`sh -c 'unset X; echo $?'` prints `1`), and `set -e` ends the script. With that line made tolerant, the full test exits 0 on the guest. The supervised detector recovered from an exit fault with `fault_to_ready_ms=20.143` and `fault_to_fresh_ms=20.143`. The `Invalid argument (need whole float32 [4][300] windows)` and `supervisor: Exec format error` lines come from the test's negative cases for partial and writerless input.
