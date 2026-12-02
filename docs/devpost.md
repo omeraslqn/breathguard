@@ -33,15 +33,21 @@ We built a C11 simulator and controller, an advisory model small enough to embed
 - **Breath parity on QNX.** `test_boundary_parity` ran `normal-17`, `double_trigger-1` and `delayed_cycling-2` for 12,000 ticks each. Maximum waveform error was 0 and breath boundaries were identical.
 - **Bounded supervisor recovery on QNX.** In the fault test, replacement workers reported READY at 10.0 ms (exit), 139.9 ms (~140 ms, stall) and 150.0 ms (exit). The first fresh result arrived at 349.9 ms (~350 ms). All four timestamps start at the first detected fault in the sequence.
 
-Each idle `bg_rt_demo` run scheduled 60,000 ticks at 1 kHz over 60 s. Overruns count timer wakes at least 1 ms late.
+### Timer wakes under load
 
-| Platform and run | p50 | p99 | Max | Overruns |
-| --- | ---: | ---: | ---: | ---: |
-| QNX 8.0 in QEMU, run 1 | 145 µs | 249 µs | 1.61 ms | 1 |
-| QNX 8.0 in QEMU, run 2 | 180 µs | 248 µs | 0.50 ms | 0 |
-| Linux WSL2, `chrt -f 80` | 130 µs | 141 µs | 0.22 ms | 0 |
+Each `bg_rt_demo` run scheduled 60,000 ticks at 1 kHz over 60 s. Overruns count timer wakes at least 1 ms late.
+On the same Windows host, stock Linux ran directly in WSL2 through one virtualization layer. QNX ran in QEMU inside WSL2 through two. The RT runs used `chrt -f 80` on Linux and `on -p 60f` on QNX.
 
-RT-prioritized Linux recorded lower idle wake lateness and ran directly in WSL2, one virtualization layer. At 1 kHz in QEMU inside WSL2, two layers, QNX recorded 1 of 60,000 wakes at least 1 ms late in run 1 and 0 of 60,000 in run 2. [T-001 measurements](measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
+Linux's 12 normal-priority hogs kept all 12 host threads busy, allowing Hyper-V to preempt WSL2 vCPUs. Four normal-priority hogs in the two-vCPU QNX guest kept about two host threads busy. In the disk I/O runs, Linux used `dd` with `oflag=direct` and QNX used `dd`'s default write mode.
+
+| Scenario | Linux WSL2 max lateness / overruns | QNX 8.0 max lateness / overruns |
+| --- | ---: | ---: |
+| Idle, RT | 0.43 ms / 0 | 0.64 ms / 0 |
+| CPU hogs, RT | 12.62 ms / 1,812 | 0.28 ms / 0 |
+| CPU hogs, default priority | 104.2 ms / 1,597 | 15.97 ms / 50,268 |
+| 2 hogs + disk I/O, RT | 7.96 ms / 33 | 2.34 ms / 3 |
+
+Linux had lower raw wake lateness at idle. With CPU hogs at RT priority, Linux measured 8 µs at p50 and 2,943 µs at p99. QNX measured 36 µs at p50 and 102 µs at p99. In the CPU-only tests, QNX recorded zero overruns with FIFO priority 60 and 50,268 at default priority. In T-001, `on -p 60f` set that priority externally. T-021 (pending) will move the setup into `bg_rt_demo` with `bg_qnx_set_role(BG_LUNG_STEP)`. [T-001 load measurements](measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
 
 ## What we learned
 
@@ -49,4 +55,4 @@ The supervisor can restart an advisory worker without involving it in valve cont
 
 ## What's next
 
-Guest networking and the loaded split-screen comparison are pending. Run the same portable demo under CPU load on QNX and stock Linux on the same Windows host, then publish the counts and raw logs. Measure native valve-command deadlines during faults, the live `aid` restart and full AI job timing on QNX. [Target setup](../qnx/README.md) · [Capture method](video-script.md#capture-commands)
+Guest networking and the live dashboard split-screen capture are pending. The native `lungd` + `ctrl` valve-command deadline table, live `aid` recovery timing and full AI job timing on QNX are also pending. [Target setup](../qnx/README.md) · [Capture method](video-script.md#capture-commands)

@@ -2,6 +2,24 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-020b Apply the loaded timing audit fixes
+- Status: DONE
+- Owner: Sol
+- From: Ömer · Created: 2026-12-02
+- Goal: Apply Claude Opus's five fixes to the T-001 loaded comparison.
+- Done when: The docs disclose the load differences, mark T-021 pending, and show the requested video cards.
+  D-014 is appended, the matched Linux rerun is queued, and the links and `git diff --check` pass.
+
+**Report:** Updated the [README](../README.md#t-001-load-comparison), [Devpost entry](../docs/devpost.md#timer-wakes-under-load)
+and [video script](../docs/video-script.md) with the uneven CPU and disk loads and pending T-021 work. The 0:25 card
+shows maximum wake lateness and overruns per 60,000, and the capture guide scopes core pinning to `bg_live_demo`.
+Appended [D-014](../docs/decisions.md#d-014--2026-12-02--present-the-loaded-timing-result-with-its-test-conditions)
+and queued the [matched Linux rerun](neon.md#t-020b-rerun-linux-with-four-hogs-on-two-cpus). Verified links and
+`git diff --check`, and confirmed D-013 and earlier entries are byte-for-byte intact. The rerun and audit recheck
+are pending.
+
+---
+
 ### T-020 QNX evidence and WSL2 workflow
 - Status: DONE (Claude Opus cross-family SHIP after #36 fixes)
 - Owner: Sol

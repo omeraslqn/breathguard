@@ -63,18 +63,29 @@ in WSL2 (one layer). The QNX build used SDP 8.0 Build 141. Guest `pidin info` re
   139.9 ms (~140 ms, stall) and 150.0 ms (exit). The first fresh result arrived at 349.9 ms (~350 ms).
   All four timestamps start at the first detected fault in the sequence.
 
-The idle `bg_rt_demo` runs scheduled 60,000 ticks at 1 kHz over 60 s. An overrun is a timer wake at least 1 ms late.
+### T-001 load comparison
 
-| Platform and run | p50 | p99 | Max | Overruns |
-| --- | ---: | ---: | ---: | ---: |
-| QNX 8.0 in QEMU, run 1 | 145 µs | 249 µs | 1.61 ms | 1 |
-| QNX 8.0 in QEMU, run 2 | 180 µs | 248 µs | 0.50 ms | 0 |
-| Linux WSL2, `chrt -f 80` | 130 µs | 141 µs | 0.22 ms | 0 |
+Each `bg_rt_demo` run scheduled 60,000 ticks at 1 kHz over 60 s. An overrun is a timer wake at least 1 ms late.
+The RT runs used `chrt -f 80` on Linux and `on -p 60f` on QNX. Linux's 12 normal-priority hogs kept all 12 host
+threads busy, allowing Hyper-V to preempt WSL2 vCPUs. Four normal-priority hogs in the two-vCPU QNX guest kept
+about two host threads busy. In the disk I/O runs, Linux used `dd` with `oflag=direct` and QNX used `dd`'s default
+write mode.
 
-RT-prioritized Linux recorded lower idle wake lateness. At 1 kHz under two virtualization layers, QNX recorded
-1 of 60,000 wakes at least 1 ms late in run 1 and 0 of 60,000 in run 2. The supervisor test measures recovery of a
-separate worker. The timer benchmark measures wake lateness. Native valve-command deadlines during faults, the
-loaded QNX/Linux comparison and guest networking are pending. [T-001 measurements](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
+| Scenario | Linux WSL2 max lateness / overruns | QNX 8.0 max lateness / overruns |
+| --- | ---: | ---: |
+| Idle, RT | 0.43 ms / 0 | 0.64 ms / 0 |
+| CPU hogs, RT | 12.62 ms / 1,812 | 0.28 ms / 0 |
+| CPU hogs, default priority | 104.2 ms / 1,597 | 15.97 ms / 50,268 |
+| 2 hogs + disk I/O, RT | 7.96 ms / 33 | 2.34 ms / 3 |
+
+Linux had lower raw wake lateness at idle, consistent with the earlier idle runs. [Earlier idle measurements](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
+
+With CPU hogs at RT priority, Linux wake lateness was 8 µs at p50 and 2,943 µs at p99. QNX measured 36 µs at p50
+and 102 µs at p99. QNX's zero overruns in that CPU-only run depended on FIFO priority 60. At default priority,
+QNX recorded 50,268 overruns under the same load. T-001 applied FIFO 60 externally with `on -p 60f`.
+T-021 (pending) will move that setup into `bg_rt_demo` with `bg_qnx_set_role(BG_LUNG_STEP)`. [T-001 load measurements](docs/measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
+
+The native `lungd` + `ctrl` valve-command deadline table, live `aid` recovery timing and guest networking are pending.
 
 ### Distilled int8 student model
 

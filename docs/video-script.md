@@ -10,10 +10,10 @@
 | --- | --- | --- |
 | 0:00–0:05 | Open on a live pressure waveform. Show BreathGuard over it. | Every breath on time, even when the AI fails. |
 | 0:05–0:10 | Keep the waveform moving. Put the disclaimer on screen. | This is a simulation for research and demonstration. It is not a medical device. |
-| 0:10–0:15 | Cut to the split screen. Label left **QNX 8.0 · QEMU inside WSL2** and right **Stock Linux · WSL2**. Caption both **Separate takes on the same Windows host**. | Same simulated patient. Same control code. QNX runs through two virtualization layers. Linux runs through one. |
-| 0:15–0:25 | At 0:15, mark **CPU hog triggered** on both panels. Hold the waveforms and late-wake counts for ten seconds. | We add CPU load. Watch the waveforms and the timing counters. |
-| 0:25–0:36 | Hold each take's final count over its panel. Label **Wakes at least 1 ms late / scheduled ticks**. Both counts are **[PENDING LOADED COMPARISON]**. | Read the two measured counts and their denominators from the recorded takes. |
-| 0:36–0:46 | Show the comparison plot from the separate headless capture. Keep units and the confirmed fault markers visible. | The counter tracks late timer wakes. The chart shows how the count changed after the fault. |
+| 0:10–0:15 | Cut to the T-001 `bg_rt_demo` results, left **QNX 8.0 · QEMU inside WSL2 · 2 virtualization layers** and right **Stock Linux · WSL2 · 1 layer**. Caption **Separate 60 s runs · same Windows host · 1 kHz**. | Same timer test, same Windows host. QNX ran one virtualization layer deeper. |
+| 0:15–0:25 | Show **CPU hogs · RT** and label **Wakes at least 1 ms late / scheduled ticks**. QNX `on -p 60f` shows **0 / 60,000**, with **4 hogs · ~2 busy host threads** below. Linux `chrt -f 80` shows **1,812 / 60,000**, with **12 hogs · 12 busy host threads** below. | With CPU hogs running, QNX at FIFO priority 60 had zero overruns. Linux at FIFO priority 80 had 1,812. |
+| 0:25–0:36 | Keep the split screen. Show only max wake lateness and overruns per 60,000 on each card. QNX **max 0.28 ms · 0 / 60,000 overruns**. Linux **max 12.62 ms · 1,812 / 60,000 overruns**. | Linux's hogs kept all twelve host threads busy, allowing Hyper-V to preempt WSL2's virtual CPUs. QNX's hogs kept about two host threads busy. |
+| 0:36–0:46 | Show two comparison rows, labeled **Max lateness / overruns**. **CPU hogs · default priority** shows QNX **15.97 ms / 50,268**, Linux **104.2 ms / 1,597**. **2 hogs + disk I/O · RT** shows QNX **2.34 ms / 3** (`dd` defaults), Linux **7.96 ms / 33** (`dd oflag=direct`). | At default priority, QNX logged over fifty thousand overruns. Both overran with disk writes. Linux used direct I/O and QNX used default writes. |
 | 0:46–0:58 | Show `lungd` → sample → `ctrl` → next command. Put one **1 ms** label over the path. | The lung sets the pace. Each millisecond, it shares a sample. A QNX pulse wakes the controller to prepare the next command. |
 | 0:58–1:10 | Show one native QNX terminal read from `/dev/lung`. Highlight the tick and pressure. | The resource manager exposes a read-only view of the lung. The control loop exchanges samples and commands in shared memory. |
 | 1:10–1:22 | Show the two cores and their QNX policies. Use the captured `pidin sched` output for the policy shot. | Runmasks give the control threads their own guest core. FIFO priorities order their work. The AI runs on the other core with a sporadic CPU budget. |
@@ -22,12 +22,14 @@
 | 1:42–1:53 | Show the dashboard pressure, flow and volume at full size. Point to the advisory status. | The operator sees the breath waveforms and the detector's advisory status. |
 | 1:53–2:08 | Show **T4 teacher → int8 student → C**. Set **9,272 B** and **0.9108 macro-F1** beside the student. Caption **5,000 held-out synthetic windows**. | We trained a teacher on simulated breaths and distilled it into a small int8 model. It runs in C. |
 | 2:08–2:19 | Show the model parity result, then the QNX breath parity result. Caption **3 cases · 12,000 ticks each · zero waveform error · identical breath boundaries**. Native AI job maximum **[PENDING AI JOB TIMING]**. | The C model matched all 32 Python reference vectors. On QNX, the split loop matched the reference breath boundaries in all three cases. |
-| 2:19–2:32 | Show a separate **60 s idle timer test · 1 kHz** slate. Caption **Wakes at least 1 ms late**, **QNX · 1/60,000 and 0/60,000** and **Linux WSL2, FIFO 80 · 0/60,000**. Keep the virtualization labels visible. | At one kilohertz, QNX logged one wake at least a millisecond late out of 60,000 in the first run, and zero out of 60,000 in the second. |
+| 2:19–2:32 | Show **Idle · RT · 60 s at 1 kHz** with **Max lateness / overruns**. QNX `on -p 60f` shows **0.64 ms / 0**. Linux `chrt -f 80` shows **0.43 ms / 0**. Keep the virtualization labels visible. | At idle, Linux had lower wake lateness. Both systems completed the run without an overrun. |
 | 2:32–2:40 | End card with BreathGuard, the repository link, and **Simulation only. It is not a medical device.** | Every breath on time, even when the AI fails. |
 
 ## Capture commands
 
-Guest networking and the loaded comparison are pending. For the loaded takes, use the same Windows x86-64 host and take turns running the demos in QNX's QEMU guest and directly in WSL2 Linux. Match the source revision, seed and fault schedule. Record vCPU count, memory, acceleration and guest versions with the raw logs. Use stock Linux with its default scheduler. The QNX build pins the loop and hogs to different guest cores. The portable Linux build leaves placement to its scheduler. Use the separate idle measurements for the idle slate. [T-001 measurements](measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop) · [Comparison protocol](architecture-review.md)
+Use the T-001 `bg_rt_demo` data for the benchmark slates. In those runs, `on -p 60f` assigned the QNX timer test its FIFO priority. The T-001 timer tests ran without core pinning. T-021 (pending) will move the priority setup into `bg_rt_demo` with `bg_qnx_set_role(BG_LUNG_STEP)`. [T-001 load measurements](measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
+
+Guest networking and the live `bg_live_demo` dashboard comparison are pending. For those takes, run the demos in turn on the same Windows x86-64 host. Match the source revision, seed and fault schedule. Record vCPU count, memory, acceleration and guest versions with the raw logs. Use stock Linux with its default scheduler. On QNX, `bg_live_demo` pins the loop and hogs to different guest cores. On Linux, `bg_live_demo` leaves placement to the scheduler. [Comparison protocol](architecture-review.md)
 
 ### Build and stage
 
@@ -103,7 +105,7 @@ Run the Linux take from its repo root:
   --fault-bind 0.0.0.0 --fault-port 5006 --seed 17 --duration 15 2>linux-video.log && cat linux-video.log
 ```
 
-Record the active dashboard panel. Click **CPU hog** five seconds into each take. Confirm the active fault state before using the take. Refresh the dashboard before the next guest. Align the two recordings on the click and label the split as separate takes. Use the successful runs' terminal `deadline_misses` counts for the final slate. A completed 15-second run schedules 15,000 ticks. Keep any telemetry gaps visible. Preserve both final logs.
+Record the active dashboard panel. Click **CPU hog** five seconds into each take. Confirm the active fault state before using the take. Refresh the dashboard before the next guest. Align the recordings on the click and label any split screen **Live dashboard · separate takes**. If showing final counts for these takes, use their terminal `deadline_misses` values. A completed 15-second run schedules 15,000 ticks. Keep any telemetry gaps visible. Preserve both final logs.
 
 ### B. Headless telemetry and plot
 
@@ -142,7 +144,7 @@ uv run --with matplotlib python scripts/plot_comparison.py \
   --qnx captures/qnx.jsonl --linux captures/linux.jsonl --out captures/comparison.png
 ```
 
-Label the plot **Separate headless runs**. Its lateness lines use rolling p99 values reported in packets. Its miss count ends at the last captured packet. Use the full dashboard take logs for the split-screen slate.
+Label the plot **Separate headless runs**. Its lateness lines use rolling p99 values reported in packets. Its miss count ends at the last captured packet.
 
 ### C. Native QNX process restart
 
@@ -190,8 +192,8 @@ kill -TERM "$supervisor_pid"
 wait "$supervisor_pid"
 ```
 
-Use the supervisor's `fault_to_fresh_ms`, measured from detected failure, for the recovery caption. The snapshots show the plant around the fault. A full command-deadline count needs per-cycle timing. The dashboard's **Kill AI** button simulates an inference pause. Use the native terminal for the process-kill shot. [Native run guide](../qnx/README.md#t-011-plant-and-supervisor)
+Use the supervisor's `fault_to_fresh_ms`, measured from detected failure, for the recovery caption. The snapshots show the plant around the fault. The native `lungd` + `ctrl` valve-command deadline table is pending per-cycle timing. The dashboard's **Kill AI** button simulates an inference pause. Use the native terminal for the process-kill shot. [Native run guide](../qnx/README.md#t-011-plant-and-supervisor)
 
 ## Before export
 
-Replace pending captions with measurements from their respective takes. Read the actual counts even if Linux shows fewer late wakes, QNX has misses, or both counts are zero. Keep both loaded counts, their denominators, the scheduler and virtualization labels, and the separate-takes caption on screen. Use full worker-job timing for the native AI timing card. [Measurement protocol](architecture-review.md) · [Benchmarks](measurements.md)
+Keep both loaded counts, their denominators, the scheduler and virtualization labels, and the separate-runs caption on screen. Keep the hog counts and busy host thread counts on the CPU-only comparison and the write modes on the disk I/O comparison. Fill the pending live `aid` recovery caption from the native process-kill take and the native AI timing card from full worker-job measurements. [Measurement protocol](architecture-review.md) · [Benchmarks](measurements.md)
