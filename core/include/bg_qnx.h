@@ -8,6 +8,10 @@ enum bg_role {
     BG_LUNG_STEP, BG_CTRL, BG_SUPERVISOR, BG_RESMGR, BG_TELEMETRY, BG_CHAOS, BG_AID
 };
 
+#define BG_LUNG_STEP_PRIORITY 60
+#define BG_CTRL_PRIORITY 59
+#define BG_LUNG_CTRL_RUNMASK 0x2u
+
 /* Setup calls return POSIX error numbers. Native scheduling and pulses return
  * ENOTSUP on hosts. Reserve SIGRTMIN for one active periodic timer per process.
  * Block it in the initial thread before starting any other threads. */

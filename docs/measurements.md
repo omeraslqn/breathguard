@@ -69,7 +69,7 @@ Other guest results:
 
 ### T-001 load comparison (same desktop, 60 s × 1 kHz `bg_rt_demo` each)
 
-Load generators: busy-loop CPU hogs at normal priority (Linux: `yes`×nproc=12; QNX guest: 4 shell busy loops on 2 vCPUs) and a `dd` 64 KiB write loop for disk I/O. RT = Linux `chrt -f 80`; QNX `on -p 60f` (FIFO 60 = D-007 lung-step priority). Scripts: `qnx/wsl/linux_loadtest.sh`, `qnx/wsl/guest/loadtest.sh`.
+The CPU load used 12 normal-priority `yes` processes on Linux and four shell busy loops on the two-vCPU QNX guest. The disk load used a `dd` loop with 64 KiB blocks. For the RT rows below, Linux used `chrt -f 80` and QNX used `on -p 60f` to launch the original demo at FIFO priority 60.
 
 | Scenario | Linux WSL2 max / overruns | QNX 8.0 (QEMU in WSL2) max / overruns |
 | --- | ---: | ---: |
@@ -80,8 +80,25 @@ Load generators: busy-loop CPU hogs at normal priority (Linux: `yes`×nproc=12; 
 
 p50/p99 (µs) — Linux: idle RT 128/141, hogs RT 8/2,943, hogs default 59/2,840, I/O RT 44/113. QNX: idle RT 197/258, hogs RT 36/102, hogs default 3,945/7,959, I/O RT 58/552.
 
-Reading: idle, both hold 1 kHz. Under CPU contention, the RT-prioritised Linux task missed 1,812 of 60,000 periods (worst 12.6 ms) while the QNX FIFO-60 task missed **none** (worst 0.28 ms) — even though QNX is one virtualization layer deeper. Without a real-time priority QNX degrades too (50k misses): the guarantee comes from QNX priority scheduling, which is exactly why BreathGuard assigns D-007 priorities. Note `bg_rt_demo` does not call `bg_qnx_set_role` itself; the QNX runs used `on -p 60f` (fix tracked as T-021).
+Under CPU contention, the Linux FIFO-80 run recorded 1,812 of 60,000 wakes at least 1 ms late (maximum 12.62 ms). The QNX FIFO-60 run recorded zero (maximum 0.28 ms), and the QNX default-priority control recorded 50,268.
+
+For a new guest run, start `sh /data/loadtest.sh` from a default-priority shell. It runs `./bg_rt_demo` directly for the RT cases. The demo applies `BG_LUNG_STEP` (FIFO 60, CPU 1, runmask `0x2`), locks process memory and prefaults the stack before arming the timer. With the same CPU hogs still running, the script uses `./bg_rt_demo --no-rt` to inherit the shell's scheduling and skip memory locking. The table predates this change. The Linux probe is `qnx/wsl/linux_loadtest.sh`.
 
 ### T-019 guest verification (2026-12-02, same desktop)
 
 `sh /data/test_aid.sh ./supervisor ./aid` first exited 1 with no message on the QNX 8.0 guest. A `sh -x` trace stopped right after `unset BG_AID_WINDOWS BG_AID_PERIOD_MS`: QNX `ksh` returns 1 when unsetting a variable that was never set (`sh -c 'unset X; echo $?'` prints `1`), and `set -e` ends the script. With that line made tolerant, the full test exits 0 on the guest. The supervised detector recovered from an exit fault with `fault_to_ready_ms=20.143` and `fault_to_fresh_ms=20.143`. The `Invalid argument (need whole float32 [4][300] windows)` and `supervisor: Exec format error` lines come from the test's negative cases for partial and writerless input.
+
+### T-021 guest verification (2026-12-02, same desktop)
+
+Built with `qcc -Werror` from `astra/T-021-rt-demo-role` merged onto `main` (`1dd7450`), then run as `sh /data/loadtest.sh` from a default-priority QNX shell. `bg_rt_demo` printed its own placement: `role=BG_LUNG_STEP policy=SCHED_FIFO priority=60 runmask=0x2` for the RT rows and `role=default` for `--no-rt`. Each row is 60,000 ticks at 1 kHz.
+
+| Scenario (QNX 8.0, QEMU in WSL2) | p50 / p99 (µs) | max | overruns |
+| --- | ---: | ---: | ---: |
+| Idle, RT | 170 / 216 | 0.38 ms | 0 |
+| **4 CPU hogs, RT** | **39 / 103** | **0.77 ms** | **0** |
+| 4 CPU hogs, `--no-rt` | 3,944 / 7,954 | 15.96 ms | 50,257 |
+| 2 hogs + disk I/O, RT | 39 / 95 | 0.24 ms | 0 |
+
+This matches the earlier `on -p 60f` table: zero overruns under CPU load once the demo places itself, and about 50k with the same load at default priority. The disk-I/O row improved from 3 to 0 overruns.
+
+The guest copy of `loadtest.sh` first failed in QNX `ksh` with `@: parameter not set` (`"$@"` with no arguments under `set -u`). Commit `55070b1` uses `${1+"$@"}`. The run above used the same script with `set -e` in place of `set -eu`.

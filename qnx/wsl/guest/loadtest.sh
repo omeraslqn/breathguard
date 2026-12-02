@@ -39,7 +39,8 @@ trap 'exit 143' TERM
 
 run() {
     printf '\n== %s ==\n' "$1"
-    "$demo"
+    shift
+    "$demo" ${1+"$@"}  # QNX ksh: "$@" with no args trips set -u
 }
 start_hogs() {
     remaining=$1
@@ -50,9 +51,10 @@ start_hogs() {
     done
 }
 
-run 'QNX idle'
+run 'QNX idle, RT'
 start_hogs "$cpu_hogs"
-run "QNX + $cpu_hogs CPU hogs (normal priority)"
+run "QNX + $cpu_hogs CPU hogs, RT"
+run "QNX + $cpu_hogs CPU hogs, default priority" --no-rt
 stop_load
 
 scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/bg-qnx-load.XXXXXX")
@@ -63,4 +65,4 @@ scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/bg-qnx-load.XXXXXX")
 ) &
 pids="$pids $!"
 start_hogs 2
-run 'QNX + 2 CPU hogs + disk I/O'
+run 'QNX + 2 CPU hogs + disk I/O, RT'
