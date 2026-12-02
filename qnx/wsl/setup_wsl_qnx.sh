@@ -1,42 +1,69 @@
 #!/usr/bin/env bash
-# BreathGuard — WSL2 Ubuntu icinde QNX SDP 8.0 + QEMU kurulumu
-# Kullanim (Ubuntu terminalinde):  bash /mnt/c/Users/osman/Documents/Devpost/setup_wsl_qnx.sh
-set -euo pipefail
+# Install the Linux QNX SDP and QEMU prerequisites in WSL2 Ubuntu.
+set -eo pipefail
 
-echo "== 1/5 Paketler (sudo sifresi istenecek) =="
+sdp_root=${QNX_SDP_ROOT:-"$HOME/qnx800"}
+software_center=${QNX_QSC_ROOT:-"$HOME/qnx/qnxsoftwarecenter"}
+downloads_dir=${DOWNLOADS_DIR:-"${WIN_HOME:-$HOME}/Downloads"}
+
 sudo apt update
 sudo apt install -y qemu-system-x86 qemu-utils bridge-utils net-tools \
-  libvirt-clients libvirt-daemon-system default-jre libswt-gtk-4-java \
-  git build-essential cmake python3-pip rt-tests
-sudo usermod -aG kvm "$USER" || true
+    libvirt-clients libvirt-daemon-system default-jre libswt-gtk-4-java \
+    git build-essential cmake python3-pip rt-tests
+sudo usermod -aG kvm "$(id -un)"
 
-echo "== 2/5 KVM kontrolu =="
-if [ -e /dev/kvm ]; then echo "KVM VAR (hizli QEMU)"; else echo "UYARI: /dev/kvm yok, QEMU yavas calisir"; fi
-
-echo "== 3/5 QNX Software Center (Linux) =="
-INST=$(ls /mnt/c/Users/osman/Downloads/qnx-setup-*-linux.run 2>/dev/null | tail -n1 || true)
-if [ -z "$INST" ]; then
-  echo "HATA: Indirilenler klasorunde qnx-setup-*-linux.run bulunamadi. Once Linux Hosts surumunu indir."; exit 1
-fi
-if [ ! -x "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" ]; then
-  cp "$INST" "$HOME/" && chmod +x "$HOME/$(basename "$INST")"
-  echo "Lisans sorusu gelirse kabul et (varsayilan klasor: ~/qnx/qnxsoftwarecenter)."
-  "$HOME/$(basename "$INST")"
+if [[ ! -e /dev/kvm ]]; then
+    printf '%s\n' 'KVM is unavailable. QEMU may fall back to software emulation.'
+elif [[ ! -w /dev/kvm ]]; then
+    printf '%s\n' 'Open a new WSL session to pick up membership in the kvm group.'
 fi
 
-echo "== 4/5 QNX SDP 8.0 kurulumu (myQNX bilgileri sadece bu terminalde kullanilir, kaydedilmez) =="
-if [ ! -f "$HOME/qnx800/qnxsdp-env.sh" ]; then
-  read -rp "myQNX e-posta [Enter = faruk.kizilaslanoglu@gmail.com]: " QNX_USER
-  QNX_USER=$(printf '%s' "$QNX_USER" | LC_ALL=C tr -cd '[:print:]' | tr -d ' ')
-  case "$QNX_USER" in *@gmail.com|*@*.*) ;; *) QNX_USER="faruk.kizilaslanoglu@gmail.com";; esac
-  echo "Kullanilan e-posta: $QNX_USER"
-  read -rsp "myQNX sifre: " QNX_PASS; echo
-  "$HOME/qnx/qnxsoftwarecenter/qnxsoftwarecenter_clt" -myqnx.user "$QNX_USER" -myqnx.password "$QNX_PASS" \
-    -cleanInstall -mirrorBaseline qnx800 -installBaseline com.qnx.qnx800 -destination "$HOME/qnx800"
-  unset QNX_PASS
+if [[ ! -f "$sdp_root/qnxsdp-env.sh" ]]; then
+    temp_dir=$(mktemp -d)
+    trap 'rm -f -- "$temp_dir/installer.run" "$temp_dir/qsc-options"; rmdir -- "$temp_dir"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    qsc="$software_center/qnxsoftwarecenter_clt"
+    if [[ ! -x "$qsc" ]]; then
+        installer=${QNX_INSTALLER:-}
+        if [[ -z "$installer" ]]; then
+            for candidate in "$downloads_dir"/qnx-setup-*-linux.run; do
+                if [[ -f "$candidate" ]]; then
+                    installer=$candidate
+                fi
+            done
+        fi
+        if [[ ! -f "$installer" ]]; then
+            printf 'Set QNX_INSTALLER or put the Linux QSC installer in %s.\n' "$downloads_dir" >&2
+            exit 1
+        fi
+        install -m 0755 -- "$installer" "$temp_dir/installer.run"
+        printf 'Select %s as the QNX Software Center install directory.\n' "$software_center"
+        "$temp_dir/installer.run"
+    fi
+    if [[ ! -x "$qsc" ]]; then
+        printf 'QNX Software Center CLI is missing at %s. Set QNX_QSC_ROOT to its install directory.\n' "$qsc" >&2
+        exit 1
+    fi
+
+    read -rp 'myQNX email: ' qnx_user
+    read -rsp 'myQNX password: ' qnx_password
+    printf '\n'
+    # The @optionsfile keeps the password out of the process list.
+    (umask 077; printf '%s\n' -myqnx.user "$qnx_user" -myqnx.password "$qnx_password" > "$temp_dir/qsc-options")
+    unset qnx_password
+
+    if [[ -e "$sdp_root" || -L "$sdp_root" ]]; then
+        if [[ ! -d "$sdp_root" || -L "$sdp_root" ]] ||
+            ! sdp_entries=$(LC_ALL=C ls -Ab -- "$sdp_root") || [[ -n "$sdp_entries" ]]; then
+            printf 'Set QNX_SDP_ROOT to a new or empty directory for a clean install. Current path: %s\n' "$sdp_root" >&2
+            exit 1
+        fi
+    fi
+    "$qsc" "@$temp_dir/qsc-options" -cleanInstall -mirrorBaseline qnx800 \
+        -destination "$sdp_root" -installBaseline com.qnx.qnx800
 fi
 
-echo "== 5/5 Dogrulama =="
-source "$HOME/qnx800/qnxsdp-env.sh"
-qcc 2>&1 | head -n1 || true
-which mkqnximage && echo "TAMAM: SDP + mkqnximage hazir."
+source "$sdp_root/qnxsdp-env.sh"
+command -v qcc mkqnximage

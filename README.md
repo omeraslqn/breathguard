@@ -3,8 +3,8 @@
 **Every breath on time, even when the AI fails.**
 
 BreathGuard is an AI-assisted ventilator controller for a simulated patient, built for **QNX 8.0**. A small neural
-network flags patient-ventilator asynchrony. A deterministic real-time core delivers every breath on schedule,
-whether or not that network is running.
+network flags patient-ventilator asynchrony in a separate, supervised process. The control loop runs at 1 kHz
+independently of the detector, and a timed backup rhythm takes over if a valve command is missed.
 
 > This is a simulation for research and demonstration. **It is not a medical device.**
 
@@ -45,11 +45,36 @@ flowchart LR
 
 - **Real-time pair.** `lungd` and `ctrl` run on CPU 1 and exchange fixed single-producer/single-consumer slots in
   shared memory, with one pulse as the wake-up. Only these two can apply a valve command.
-- **Everything else.** `aid` runs on CPU 0 under `SCHED_SPORADIC`, so it gets a fixed share and cannot starve
-  the real-time pair. `supervisor` restarts it if it dies or stalls.
+- **Advisory worker.** `aid` runs on CPU 0 under `SCHED_SPORADIC`, which caps its time at elevated priority.
+  `supervisor` restarts it if it dies or stalls.
 - **Why.** Details and the cycle-time budget are in [docs/architecture-review.md](docs/architecture-review.md).
 
 ## Results
+
+### QNX 8.0 target evidence
+
+On Windows 11 x86-64, QNX ran in QEMU inside WSL2 Ubuntu 26.04 (two virtualization layers). Linux ran directly
+in WSL2 (one layer). The QNX build used SDP 8.0 Build 141. Guest `pidin info` reported
+`CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB` and **2 processors**.
+
+- **Breath parity.** `test_boundary_parity` ran `normal-17`, `double_trigger-1` and `delayed_cycling-2` for
+  12,000 ticks each. Maximum waveform error was 0 and breath boundaries were identical.
+- **Supervisor recovery.** In the fault test, replacement workers reported READY at 10.0 ms (exit),
+  139.9 ms (~140 ms, stall) and 150.0 ms (exit). The first fresh result arrived at 349.9 ms (~350 ms).
+  All four timestamps start at the first detected fault in the sequence.
+
+The idle `bg_rt_demo` runs scheduled 60,000 ticks at 1 kHz over 60 s. An overrun is a timer wake at least 1 ms late.
+
+| Platform and run | p50 | p99 | Max | Overruns |
+| --- | ---: | ---: | ---: | ---: |
+| QNX 8.0 in QEMU, run 1 | 145 µs | 249 µs | 1.61 ms | 1 |
+| QNX 8.0 in QEMU, run 2 | 180 µs | 248 µs | 0.50 ms | 0 |
+| Linux WSL2, `chrt -f 80` | 130 µs | 141 µs | 0.22 ms | 0 |
+
+RT-prioritized Linux recorded lower idle wake lateness. At 1 kHz under two virtualization layers, QNX recorded
+1 of 60,000 wakes at least 1 ms late in run 1 and 0 of 60,000 in run 2. The supervisor test measures recovery of a
+separate worker. The timer benchmark measures wake lateness. Native valve-command deadlines during faults, the
+loaded QNX/Linux comparison and guest networking are pending. [T-001 measurements](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
 ### Distilled int8 student model
 
@@ -81,27 +106,12 @@ no real-time priority (classification only, excluding input quantization). See
 | macOS 27.2.1, arm64 (verify) | Apple Clang 21.0.0, `-O2 -Wpedantic` | 24,917 ns | 145,833 ns |
 | Ubuntu 24.04, x86_64 (Colab CPU VM) | GCC 13.3.0, `-O2 -Wpedantic` | 442,482 ns | 2,766,502 ns |
 
-These are not QNX numbers. The x86_64 maximum exceeds the 1 ms inference target, so the QNX measurement is still
-owed (T-001). Ventilation does not depend on it, because `aid` is advisory.
-
-### QNX 8.0 vs stock Linux under stress
-
-Same code, same load, one guest at a time on Windows x86-64 QEMU. All stress-test runs are pending the Windows
-QNX 8.0 target run (T-001). Each cell in this table is *late or missing valve control commands* out of scheduled 1 ms
-cycles from the native split path (`lungd` + `ctrl` + `/dev/lung`), kept distinct from single-process timer wake-ups
-below; see [docs/architecture-review.md](docs/architecture-review.md) and [qnx/README.md](qnx/README.md).
-
-| Condition | QNX 8.0 | Stock Linux |
-| --- | --- | --- |
-| Idle | Pending (T-001) | Pending (T-001) |
-| CPU hog on the shared core | Pending (T-001) | Pending (T-001) |
-| AI process stalled | Pending (T-001) | Pending (T-001) |
-| AI process killed and restarted | Pending (T-001) | Pending (T-001) |
-
-For scale, a 60 s run of the single-process 1 kHz timer loop (`bg_rt_demo`) on macOS, a non-real-time OS, woke
-182 of 60,000 ticks at least 1 ms late (max 13.8 ms). See [docs/measurements.md](docs/measurements.md).
+The x86_64 VM maximum exceeded the 1 ms inference target. Full AI job timing on QNX is pending. The detector
+runs outside the valve control path.
 
 ### Capture and compare live timing (`bg_live_demo`)
+
+This capture requires a reachable QNX guest. End-to-end guest networking was pending in T-001.
 
 `bg_live_demo` streams live Telemetry v1 packets and counts **timer wake-ups ≥ 1 ms late** on its 1 kHz loop (and its
 dashboard `kill_ai` command simulates an in-process inference pause, `ai_paused_sim`; real worker `SIGKILL` recovery
@@ -152,14 +162,14 @@ uv run --with-requirements requirements.txt --with-requirements dashboard/requir
 make dashboard-replay
 ```
 
-**QNX 8.0 cross-compile.** From a shell with the QNX SDP 8.0 environment loaded (`qnxsdp-env.sh` or `.bat`):
+**QNX 8.0 cross-compile.** On WSL2 Ubuntu with the QNX SDP 8.0 environment loaded:
 
 ```sh
-cmake -S . -B build/qnx -G Ninja -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
-cmake --build build/qnx
+cmake -S . -B build-qnx -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
+cmake --build build-qnx
 ```
 
-Copy the binaries to a two-vCPU QNX guest and follow [qnx/README.md](qnx/README.md).
+Follow the QNX run guide to set up WSL2 and stage the binaries in a two-vCPU guest without networking. [QNX run guide](qnx/README.md)
 
 ## Repository map
 

@@ -1,37 +1,50 @@
 #!/usr/bin/env bash
-# BreathGuard - repoyu WSL'e al, QNX x86_64 + Linux icin derle, QNX imajina ekle ve calistir
-# Kullanim (Ubuntu terminalinde): bash /mnt/c/Users/osman/Documents/Devpost/qnx_build_bg.sh
+# Build BreathGuard for QNX and WSL2, then stage the QNX files and boot.
 set -eo pipefail
-GCM="/mnt/c/Program Files/Git/mingw64/bin/git-credential-manager.exe"
-[ -f "$GCM" ] && git config --global credential.helper "\"$GCM\""
-git config --global user.name  >/dev/null || git config --global user.name "Omer Faruk Kizilaslanoglu"
-git config --global user.email >/dev/null || git config --global user.email "faruk.kizilaslanoglu@gmail.com"
 
-echo "== 1/4 Repo =="
-BUNDLE=/mnt/c/Users/osman/Documents/Devpost/breathguard.bundle
-if [ -d "$HOME/breathguard/.git" ]; then
-  git -C "$HOME/breathguard" pull --ff-only "$BUNDLE" main || true
-else
-  git clone -b main "$BUNDLE" "$HOME/breathguard"
-  git -C "$HOME/breathguard" remote set-url origin https://github.com/omeraslqn/breathguard.git
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_dir=${REPO_DIR:-"$(cd -- "$script_dir/../.." && pwd)"}
+sdp_root=${QNX_SDP_ROOT:-"$HOME/qnx800"}
+work_dir=${QNX_WORK_DIR:-"$HOME/bg-qnx"}
+qnx_build_dir=${QNX_BUILD_DIR:-"$repo_dir/build-qnx"}
+linux_build_dir=${LINUX_BUILD_DIR:-"$repo_dir/build-linux"}
+
+if [[ -n "${BUNDLE:-}" ]]; then
+    bundle=$BUNDLE
+    if [[ "$bundle" != /* ]]; then
+        bundle="$PWD/$bundle"
+    fi
+    if [[ -e "$repo_dir/.git" ]]; then
+        git -C "$repo_dir" pull --ff-only "$bundle" "${BUNDLE_REF:-main}"
+    else
+        git clone -b "${BUNDLE_REF:-main}" -- "$bundle" "$repo_dir"
+    fi
 fi
-cd "$HOME/breathguard"; git log --oneline -1
+git -C "$repo_dir" log -1 --oneline
 
-echo "== 2/4 QNX x86_64 derleme =="
-source "$HOME/qnx800/qnxsdp-env.sh" > /dev/null
-cmake -S . -B build-qnx -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake -DCMAKE_BUILD_TYPE=Release
-cmake --build build-qnx -j"$(nproc)"
+(
+    source "$sdp_root/qnxsdp-env.sh"
+    cmake -S "$repo_dir" -B "$qnx_build_dir" -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE="$repo_dir/qnx/cmake/qnx-x86_64.cmake"
+    cmake --build "$qnx_build_dir" --parallel
+)
+(
+    unset QNX_HOST QNX_TARGET
+    cmake -S "$repo_dir" -B "$linux_build_dir" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$linux_build_dir" --parallel
+)
 
-echo "== 3/4 Linux (WSL2) derleme - karsilastirma icin =="
-( unset QNX_HOST QNX_TARGET; env -u QNX_HOST -u QNX_TARGET cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Release && cmake --build build-linux -j"$(nproc)" )
-
-echo "== 4/4 QNX programlarini imaja hazirla =="
-mkdir -p "$HOME/bg-qnx/bin"; rm -f "$HOME"/bg-qnx/bin/*
-for b in ctrl lungd supervisor aid test_lungd_smoke bg_rt_demo test_boundary_parity supervisor_worker bg_nn_bench bg_live_demo; do
-  [ -f "build-qnx/$b" ] && cp "build-qnx/$b" "$HOME/bg-qnx/bin/" && echo "  + $b"
+mkdir -p -- "$work_dir/bin"
+find "$work_dir/bin/" -mindepth 1 -maxdepth 1 \( -type f -o -type l \) -exec rm -f -- {} +
+for binary in ctrl lungd supervisor test_lungd_smoke bg_rt_demo test_boundary_parity \
+    supervisor_worker bg_nn_bench bg_live_demo; do
+    install -m 0755 -- "$qnx_build_dir/$binary" "$work_dir/bin/"
 done
-cp tests/test_supervisor.sh tests/test_aid.sh "$HOME/bg-qnx/bin/" 2>/dev/null || true
-file "$HOME"/bg-qnx/bin/ctrl 2>/dev/null || true
-echo; echo "Sanal makine CPU ayari:"; (cd "$HOME/bg-qnx/vm" && mkqnximage --options 2>/dev/null | grep -iE "cpu|smp|ram|mem" || true)
-echo; echo "Simdi imaja ekleyip QNX'i aciyorum..."
-bash /mnt/c/Users/osman/Documents/Devpost/qnx_add_files.sh
+if [[ -f "$repo_dir/colab/export/student_v1.h" ]]; then
+    for binary in aid test_nn_student; do
+        install -m 0755 -- "$qnx_build_dir/$binary" "$work_dir/bin/"
+    done
+fi
+install -m 0755 -- "$repo_dir/tests/test_supervisor.sh" "$repo_dir/tests/test_aid.sh" "$work_dir/bin/"
+
+bash "$script_dir/qnx_add_files.sh"
