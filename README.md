@@ -56,12 +56,13 @@ On Windows 11 x86-64, QNX ran in QEMU inside WSL2 Ubuntu 26.04 (two virtualizati
 directly in WSL2 (one layer). The QNX build used SDP 8.0 Build 141. For the T-001 timer benchmark, guest
 `pidin info` reported `CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB` and **2 processors**.
 
-- **Detector recovery.** On the QNX 8.0 guest, `test_aid.sh` exited 0 after the fix in `03f31c1`. After an
-  `aid` exit fault, the supervisor logged `fault_to_ready_ms=20.143` and `fault_to_fresh_ms=20.143`.
+- **Detector recovery in 20.1 ms.** On the QNX 8.0 guest, `test_aid.sh` exited 0 after the fix in `03f31c1`.
+  From the detected `SIGKILL` exit of `aid`, the supervisor logged `fault_to_ready_ms=20.143` and
+  `fault_to_fresh_ms=20.143`.
   [T-019 guest verification](docs/measurements.md#t-019-guest-verification-2026-12-02-same-desktop)
-- **Supervisor fault test.** In a separate exit and stall sequence with a test worker, replacement workers
-  reported READY at 10.0, 139.9 and 150.0 ms. The first fresh result arrived at 349.9 ms. All four times start
-  at the first detected fault. [T-001 guest results](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
+- **Supervisor fault test.** In `test_supervisor.sh`, replacement workers reported READY at 10.0 ms (exit),
+  139.9 ms (stall) and 150.0 ms (exit). The first fresh result arrived at 349.9 ms. All four times start at
+  the first detected fault. [T-001 guest results](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 - **Breath parity.** `test_boundary_parity` ran `normal-17`, `double_trigger-1` and `delayed_cycling-2` for
   12,000 ticks each. Maximum waveform error was 0 and breath boundaries were identical.
 
@@ -69,11 +70,16 @@ Native `lungd` + `ctrl` per-cycle valve-command timing remains unmeasured.
 
 ### Live split-screen dashboard
 
-One dashboard click via `--cmd-also` started CPU hogs on both `bg_live_demo` instances, which showed
-**approximately 6 timer wakes at least 1 ms late on QNX and approximately 250 on stock Linux** with **4 guest vCPUs
-allocated to QEMU in WSL2** (fewer vCPUs worsened QNX timing during live testing, with no counts logged).
-QNX pinned its memory-locked 1 kHz loop at FIFO 60 to CPU 1 and its priority-5 hogs to CPU 0, while the
-Linux loop and hogs ran at default priority without pinning. [Live measurements](docs/measurements.md#live-split-screen-dashboard)
+Click **Kill AI** to simulate an inference pause. The AI status reads `restarting` while the simulated
+breathing waveforms continue. [Live capture commands](docs/video-script.md#a-split-screen-dashboard-take)
+
+The `bg_live_demo` rerun (`47870c1`, 2026-12-02 at 14:38) used the same desktop as the timer benchmarks.
+QNX used FIFO 60 on guest CPU 1 with priority-5 hogs. Linux used `chrt -f 80` with `SCHED_OTHER` hogs.
+QEMU had four guest vCPUs and was pinned to four WSL2 CPUs. A stale second instance was stopped.
+QNX and Linux counted **8 and 0** wakes at least 1 ms late in 10 s at idle, then **+12 and +26** over 30 s
+with CPU hogs (rolling p99 about **0.55–0.85 ms** and **0.1 ms**, respectively). The gap largely disappeared
+with both loops at real-time priority. QNX's idle misses point to nested virtualization as a likely major
+source of noise. [Live measurements](docs/measurements.md#live-split-screen-dashboard)
 
 ### T-001 load comparison
 
@@ -96,13 +102,15 @@ Under CPU load, Linux recorded 1,812 overruns at FIFO 80, with 8 µs p50 and 2,9
 QNX recorded 36 µs at p50 and 102 µs at p99. Under the same QNX CPU load, FIFO 60 held 1 kHz with zero
 overruns and default priority recorded 50,268. [T-001 load measurements](docs/measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
 
+The matched-load Linux CPU-only rerun is pending. [Rerun handoff](handoff/neon.md#t-020b-rerun-linux-with-four-hogs-on-two-cpus)
+
 ### T-021 QNX self-placement
 
 In the QNX 8.0 guest verification (`c89b098`), `bg_rt_demo` applied `BG_LUNG_STEP` itself (FIFO 60, CPU 1,
 runmask `0x2`). Each run scheduled 60,000 ticks at 1 kHz. The `--no-rt` run inherited default priority and
 kept the same four hogs running. [T-021 guest verification](docs/measurements.md#t-021-guest-verification-2026-12-02-same-desktop)
 
-| Scenario | p50 / p99 wake lateness | Max wake lateness | Overruns |
+| Scenario | p50 / p99 wake lateness | Max wake lateness | Overruns / 60,000 ticks |
 | --- | ---: | ---: | ---: |
 | Idle, RT | 170 / 216 µs | 0.38 ms | 0 |
 | 4 CPU hogs, RT | 39 / 103 µs | 0.77 ms | 0 |
@@ -142,7 +150,7 @@ no real-time priority (classification only, excluding input quantization). See
 The x86_64 VM maximum exceeded the 1 ms inference target. Standalone QNX `aid` inference latency and full worker-job
 timing remain unmeasured. The detector runs outside the valve control path.
 
-### Capture and compare live timing (`bg_live_demo`)
+### Capture dashboard faults and timer wakes (`bg_live_demo`)
 
 For a live split screen, run both demos and point their telemetry at UDP port 5005 on the recorder. Set `qnx_ip`
 and `linux_ip` to the reachable addresses of the demos. The bridge sends each fault command to both endpoints.

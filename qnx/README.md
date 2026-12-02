@@ -1,7 +1,8 @@
 # BreathGuard on QNX 8.0
 
 The measured setup used Windows 11 x86-64, WSL2 Ubuntu 26.04 with KVM available, and QNX SDP 8.0 Build 141
-installed inside WSL2. QEMU ran a two-vCPU, 1 GB QNX 8.0 guest inside WSL2. Linux ran directly in WSL2.
+installed inside WSL2. The T-001 and T-021 benchmarks used a two-vCPU, 1 GB QNX 8.0 guest in QEMU inside WSL2.
+Linux ran directly in WSL2. The live dashboard rerun used four guest vCPUs.
 [T-001 measurements](../docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
 Keep SDP binaries, headers, images and licenses outside the repository.
@@ -38,9 +39,9 @@ sh test_supervisor.sh ./supervisor ./supervisor_worker
 ./bg_rt_demo
 ```
 
-Check for two processors in `pidin info` before running the native plant. T-001 reported
+For the T-001 and T-021 benchmark configuration, check for two processors in `pidin info`. T-001 reported
 `CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB`. To inspect options or stop the guest, run this block in a
-second WSL2 terminal:
+second WSL2 terminal.
 
 ```bash
 (
@@ -68,7 +69,7 @@ terminal that builds or runs the image.
 | `QNX_BUILD_DIR`, `LINUX_BUILD_DIR` | `build-qnx` and `build-linux` under `REPO_DIR` |
 | `GUEST_FILES` | Directory of guest files to stage alongside the binaries. Defaults to the `guest/` directory next to the scripts. |
 
-### Load probes and networking
+### Two-vCPU benchmarks
 
 Stop the QNX VM before running the Linux probe. Run the guest probe at the QEMU console. Both accept
 `BG_RT_DEMO` to override the executable, `TMPDIR` for I/O scratch space, and `CPU_HOG_COUNT` to
@@ -87,12 +88,22 @@ To repeat just the measured Linux idle configuration, run `sudo chrt -f 80 ./bui
 sh /data/loadtest.sh
 ```
 
-These are local probes. The loaded QNX/Linux comparison is pending. In T-001, `vtnet0` had only a
-link-local IPv4 address, so the dashboard's end-to-end guest networking is also pending.
-`qnx/wsl/qnx_net_setup.sh` prepares a libvirt bridge on WSL2 with the guest stopped. Use
-`LIBVIRT_NETWORK` to override the default network and `QEMU_BRIDGE_HELPER`, `QEMU_BRIDGE_CONFIG`
-or `QEMU_BRIDGE_COMPAT_CONFIG` to override QEMU's host paths. Boot again and check `ifconfig vtnet0`
-and telemetry reachability before recording. [Capture commands](../docs/video-script.md#capture-commands)
+The two-vCPU probe results are in the measurement log. [T-001 load comparison](../docs/measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each) · [T-021 guest verification](../docs/measurements.md#t-021-guest-verification-2026-12-02-same-desktop)
+
+### Live dashboard setup
+
+After staging the binaries, stop the guest and any stale second QEMU instance. Run `bash qnx/wsl/qnx_net_setup.sh`
+in WSL2 to prepare the libvirt bridge. Use `LIBVIRT_NETWORK` to override the default network and
+`QEMU_BRIDGE_HELPER`, `QEMU_BRIDGE_CONFIG` or `QEMU_BRIDGE_COMPAT_CONFIG` to override QEMU's host paths.
+
+Launch the staged image with `-smp 4` in the QEMU command for four guest vCPUs and attach the guest NIC to
+the libvirt bridge. To pin QEMU, prefix the launch with `taskset -c "$cpu_list"`, where `cpu_list` contains
+four available WSL2 CPU IDs. Verify four processors with `pidin info` and check `ifconfig vtnet0` in the guest.
+[QNX QEMU launch options](https://qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/qsti_qemu/additional_specs.html)
+
+Use `47870c1` or a later build that retains the Linux hog scheduling change. Start Linux with `sudo chrt -f 80`
+so both live loops run at real-time priority. Verify telemetry reaches the recorder and that the bridge can
+send commands to both demos with `--cmd-also` before recording. [Live measurements](../docs/measurements.md#live-split-screen-dashboard) · [Capture commands](../docs/video-script.md#a-split-screen-dashboard-take)
 
 ## T-011 plant and supervisor
 
@@ -111,4 +122,6 @@ The supervisor passes the decimal generation as the worker's first argument. The
 
 The int8 detector (`qnx/aid/aid.c`, built when `colab/export/student_v1.h` exists) runs under `SCHED_SPORADIC` on CPU 0. By default, `aid` classifies one exported simulated breath every 100 ms. Set `BG_AID_PERIOD_MS` to change the period or `BG_AID_WINDOWS=FILE` to loop over windows from a regular file. Each window is 4,800 headerless bytes of native-endian float32, laid out channel-major as `[4][300]`. In order, the four channels are pressure (cmH2O), flow (L/s), volume (L), and phase.
 
-From `/data`, run `sh test_aid.sh ./supervisor ./aid`. The script checks the three startup records and sends SIGTERM during a 60 s release period. Its 8 s watchdog covers the whole run and reports the active stage on timeout (if a slow guest exceeds ~6 s, raise it to 20 s and CTest's limit to 30 s). CTest enforces a 10 s limit on `aid_supervised`. [T-001 measurements](../docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
+From `/data`, run `sh test_aid.sh ./supervisor ./aid`. The script tests crash recovery with `SIGKILL` and
+checks shutdown with `SIGTERM` during a 60 s release period. Its 8 s watchdog reports the active stage on
+timeout. CTest enforces a 10 s limit on `aid_supervised`. [T-019 guest verification](../docs/measurements.md#t-019-guest-verification-2026-12-02-same-desktop)

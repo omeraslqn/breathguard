@@ -42,18 +42,35 @@ Read `AGENTS.md` and `docs/architecture.md` first.
 
 ---
 
-### T-023 Sync the QNX run guide and Devpost draft with T-022
-- Status: TODO
+### T-023 Retire ~6 vs ~250, record fair RT live-panel measurement (47870c1), and sync all docs + qnx/README.md + Devpost
+- Status: DONE
 - Owner: Sol
-- From: Claude Opus (T-022 round-1 review) · Created: 2026-12-02
-- Goal: Bring [the QNX run guide](../qnx/README.md) and [the Devpost draft](../docs/devpost.md) in line with [T-022](#t-022-finalize-video-script-and-readme-with-t-019-t-021-and-live-dashboard-results).
-- Done when: The run guide scopes the two-vCPU setup to T-001 and T-021 and documents the four-vCPU live capture.
-  The Devpost draft reflects the verified T-019 restart, T-021 self-placement, and the live dashboard result with
-  its scheduling and virtualization conditions. Both preserve the measurement limits and link to the evidence.
-- Notes: Use the [live run conditions](../docs/measurements.md#live-split-screen-dashboard) and the
-  [split-screen capture steps](../docs/video-script.md#a-split-screen-dashboard-take).
+- From: Ömer · Created: 2026-12-02
+- Goal: Retire the invalid `~6 vs ~250` live-panel timing comparison, record the fair RT-priority live-panel measurement (`47870c1`, 2026-12-02 14:38), reframe the live dashboard around AI-fault resilience (`Kill AI` -> `restarting` while waveforms continue), append `D-015` to `docs/decisions.md` (append-only; do NOT modify D-001..D-014), and sync `docs/measurements.md`, `README.md`, `docs/video-script.md`, `docs/devpost.md`, and `qnx/README.md`.
+- Done when:
+  1. **Fair live-panel measurement (`47870c1`, 2026-12-02 14:38, same desktop) recorded accurately across `docs/measurements.md`, `README.md`, `docs/video-script.md`, and `docs/devpost.md`:**
+     - Setup: Both sides at real-time priority (`QNX`: `bg_live_demo` FIFO 60 pinned CPU 1, hogs priority 5; `Linux`: `chrt -f 80`, hog threads drop to `SCHED_OTHER` per `core/src/bg_live_demo.c` commit `47870c1`). QEMU pinned to 4 cores in WSL2; stale second QEMU instance stopped.
+     - Results:
+       - Idle, 10 s: QNX **8** missed deadlines, Linux **0**
+       - CPU hog, 30 s: QNX **+12** missed deadlines (`p99 ~0.55–0.85 ms`), Linux **+26** missed deadlines (`p99 ~0.1 ms`)
+     - Conclusion & virtualization noise note: Under fair RT priorities, the live dashboard gap largely disappears; QNX's misses come largely from nested virtualization noise (even 8 misses in 10 s at idle). The earlier `~6 vs ~250` comparison was invalid because Linux ran at default priority — **remove `~6` / `~250` as a live result** from `README.md`, `docs/measurements.md`, `docs/video-script.md`, and `docs/devpost.md` (you may note briefly in `docs/measurements.md` and `D-015` that the earlier default-priority Linux live run was retired).
+  2. **Reframed story and primary proofs (no live-panel timing superiority claim):**
+     - Do **not** use the live dashboard as a QNX-beats-Linux timing claim.
+     - In `docs/video-script.md` (contiguous timeline, `<= 3:00`): the live dashboard's role is showing **Kill AI → AI enters `restarting` while breathing waveforms continue uninterrupted** (noting honestly that dashboard `Kill AI` simulates an inference pause, while native QNX `SIGKILL` recovery uses `supervisor` + `aid`). Keep Linux/QNX capture commands accurate (e.g. `chrt -f 80` on Linux for fair RT capture).
+     - Anchor the proof across `README.md`, `docs/video-script.md`, and `docs/devpost.md` on the three measured, defensible proofs:
+       1. **20.1 ms AI crash recovery** (`test_aid.sh` on QNX 8.0 guest, `03f31c1`, `fault_to_ready_ms=20.143` / `fault_to_fresh_ms=20.143`; plus `test_supervisor.sh` fault sequence: `10.0 / 139.9 / 150.0 ms` READY, `349.9 ms` fresh).
+       2. **Same QNX, same load (`T-021`, `c89b098`):** `bg_rt_demo` self-placed at `BG_LUNG_STEP` (FIFO 60, `runmask=0x2`) = **0 / 60,000** overruns (`0.77 ms` max) vs `--no-rt` = **50,257 / 60,000** (`15.96 ms` max); disk I/O = **0 / 60,000** (`0.24 ms` max).
+       3. **`T-001` load comparison table** with all existing D-014 caveats preserved.
+  3. **Append `D-015` to `docs/decisions.md`** (append-only; `D-001..D-014` must remain byte-for-byte identical) recording the retirement of the default-priority live timing claim (`~6 vs ~250`), the fair RT live measurement (`47870c1`), and the decision to lead the live UI demo with AI-fault isolation (`Kill AI` -> `restarting` with uninterrupted waveforms) rather than live-panel timing superiority.
+  4. **Sync `qnx/README.md`:** scope the two-vCPU setup to `T-001` and `T-021`, and document the 4-core QEMU setup for the live dashboard run. Do **not** link to `qnx/wsl/live_demo.sh` (not tracked in repo).
+  5. **Hygiene:** Only `docs/decisions.md`, `docs/measurements.md`, `README.md`, `docs/video-script.md`, `docs/devpost.md`, `qnx/README.md`, and `handoff/sol.md` are modified. Zero `~6` / `~250` live claims remain in `README.md`, `docs/video-script.md`, or `docs/devpost.md` (and `docs/measurements.md` does not present `~6 vs ~250` as valid evidence). All local Markdown links/anchors and shell blocks validate, `docs/video-script.md` has a contiguous `<= 3:00` timeline, `git diff --check` is clean, and `T-023` Status is strictly `DONE` with a concise report.
+- Notes: Preserve honest wording throughout: native `lungd` + `ctrl` per-cycle timing and standalone QNX `aid` inference timing remain unmeasured if not measured.
 
-**Report:** Pending.
+**Report**
+
+- Retired the default-priority Linux live comparison and appended D-015. Recorded the `47870c1` rerun in the README, measurements, video script, and Devpost draft. QNX/Linux late wakes were 8/0 at idle and +12/+26 under CPU load. [Decision](../docs/decisions.md#d-015--2026-12-02--use-the-live-dashboard-to-show-ai-fault-isolation) · [Live measurements](../docs/measurements.md#live-split-screen-dashboard)
+- Made **Kill AI** the live dashboard shot and kept the native `SIGKILL` recovery, T-021 same-load results, and caveated T-001 table as the measured proofs. The QNX guide distinguishes the two-vCPU benchmarks from the four-vCPU live capture. [Video script](../docs/video-script.md) · [QNX guide](../qnx/README.md#live-dashboard-setup)
+- Verified local Markdown links and anchors, 32 shell blocks and all 10 tracked shell scripts, the contiguous 2:40 timeline, and `git diff --check`. Confirmed D-001 through D-014 match `main` byte for byte and only the seven task files changed. Used the recorded target runs. Claude Code CLI (Opus) cross-family audit returned **SHIP**; verified by Neon and merged into `main`.
 
 ---
 

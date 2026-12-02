@@ -114,29 +114,28 @@ The guest copy of `loadtest.sh` first failed in QNX `ksh` with `@: parameter not
 
 ## Live split-screen dashboard
 
-Both `bg_live_demo` instances streamed to the dashboard while `dashboard/bridge.py --cmd-also` sent the CPU hog
-command to QNX and Linux from a single click. Under CPU hog, the dashboard showed **approximately 6 missed
-deadlines on QNX** and **approximately 250 on stock Linux**. The counters track timer wakes at least 1 ms late
-on each 1 kHz demo loop. Native `lungd` + `ctrl` per-cycle valve-command timing remains unmeasured.
+Both `bg_live_demo` instances streamed to the dashboard on 2026-12-02 at 14:38 on the same desktop as T-001
+and T-021, using `47870c1`. One **CPU hog** click sent the command to both via `dashboard/bridge.py --cmd-also`.
+Each miss counts a timer wake at least 1 ms late in a 1 kHz demo loop. The CPU-hog counts are increases
+during that interval. The dashboard reports rolling p99 over up to 10 seconds of ticks.
 
-| Run condition | Recorded value |
-| --- | --- |
-| Date and host | 2026-12-02, same desktop as T-001 and T-021 |
-| QNX 8.0 allocation | 4 guest vCPUs in QEMU on WSL2 (two virtualization layers). T-001 and T-021 used a two-vCPU guest. |
-| Stock Linux environment | Directly in WSL2 (one virtualization layer) |
-| Live build commit | not recorded |
-| Run length | not recorded |
-| Tick count | not recorded |
-| QNX guest `pidin info` processor count | not recorded |
-| WSL2 processor count | not recorded |
-| QNX CPU hog count | not recorded |
-| Linux CPU hog count | not recorded |
-| Raw log filenames | not recorded |
+| Interval | QNX missed deadlines | Linux missed deadlines | QNX rolling p99 | Linux rolling p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Idle, 10 s | 8 | 0 | — | — |
+| CPU hog, 30 s | +12 | +26 | ≈0.55–0.85 ms | ≈0.1 ms |
 
-On QNX, `bg_live_demo` pinned the memory-locked 1 kHz loop to CPU 1 at FIFO 60. It pinned the priority-5
-hogs to CPU 0. On Linux, the loop and hogs ran at default priority without pinning.
-[Loop setup](../core/src/bg_live_demo.c#L119) · [Hog setup](../core/src/bg_live_demo.c#L174) · [QNX role priorities and placement](../core/src/platform_qnx.c#L172)
+QNX pinned its memory-locked loop to guest CPU 1 at FIFO 60 and its priority-5 hogs to guest CPU 0.
+QEMU had four guest vCPUs, was pinned to four WSL2 CPUs, and ran inside WSL2. The stale second QEMU instance
+was stopped. Stock Linux ran directly in WSL2 with `chrt -f 80`, and the hog threads dropped to `SCHED_OTHER`.
+The T-001 and T-021 timer benchmarks used a two-vCPU QNX guest. Total run length, tick counts, the guest
+`pidin info` output, WSL2 processor count, per-side hog counts and raw log filenames were not recorded.
+[Loop setup](../core/src/bg_live_demo.c#L119) · [Hog setup](../core/src/bg_live_demo.c#L171) · [QNX role priorities and placement](../core/src/platform_qnx.c#L172)
 
-During live testing, QNX timing worsened when QEMU was given fewer vCPUs. Counts for that change were not
-formally logged. In the separate T-001 `bg_rt_demo` CPU-hog run, Linux at FIFO 80 recorded 1,812 overruns
-in 60,000 ticks. [T-001 load comparison](#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each) · [Live capture commands](video-script.md#a-split-screen-dashboard-take)
+With real-time priority on both loops, the live timing gap largely disappeared. The eight QNX misses at idle
+point to nested virtualization as a likely major source of QNX's misses in this run. The earlier comparison
+used default priority for the Linux loop and has been retired. [D-015](decisions.md#d-015--2026-12-02--use-the-live-dashboard-to-show-ai-fault-isolation)
+
+The dashboard demonstrates fault isolation. **Kill AI** simulates an inference pause and shows `restarting`
+while breathing waveforms continue. The native QNX `SIGKILL` test exercises `supervisor` and `aid` separately.
+Native `lungd` + `ctrl` per-cycle valve-command timing and standalone QNX `aid` inference timing remain unmeasured.
+[Live capture commands](video-script.md#a-split-screen-dashboard-take) · [Native recovery test](#t-019-guest-verification-2026-12-02-same-desktop)
