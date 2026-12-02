@@ -2,6 +2,33 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-024 Create recording-ready `docs/voiceover.md`
+- Status: DONE
+- Owner: Sol
+- From: Ömer · Created: 2026-12-02
+- Goal: Create `docs/voiceover.md` by breaking the voiceover in `docs/video-script.md` into numbered single sentences (`01`, `02`, …) with timestamps, each at most 15 words and easy to read aloud for one-by-one recording.
+- Done when:
+  1. `docs/voiceover.md` covers every shot (`0:00` to `2:40`) in `docs/video-script.md` in exact timeline order with its shot timestamp range on each numbered line (`01`, `02`, …).
+  2. Every numbered entry contains **one single sentence** (one terminal period, no multi-sentence lines) of **at most 15 words** (verified programmatically by splitting sentence words on whitespace), easy to pronounce cleanly at a calm pace without parentheticals or awkward abbreviations (e.g., spell out spoken forms like `FIFO sixty`, `twenty milliseconds`, `int eight`, `thirty-two`, `fifty thousand`, `one millisecond`, `dev lung`).
+  3. All facts and caveats from `docs/video-script.md` (`D-013`, `D-014`, `D-015`) remain accurate (simulation disclaimer, Kill AI simulated pause while breathing traces continue, T-001 host-thread / Hyper-V context, `/dev/lung` & pulse, runmasks/FIFO/sporadic CPU budget, native `aid` `SIGKILL` & ~20 ms QNX test recovery, T-021 FIFO 60 0 overruns vs >50k default priority, T4 teacher -> int8 student in C, 32 reference vectors & 3 QNX breath-parity cases, idle Linux lower lateness & disk write modes, closing tagline), with zero retired `~6 vs ~250` claims.
+  4. Only `docs/voiceover.md` is created and `handoff/sol.md` is updated (`Status: DONE` + concise report); `git diff --check` is clean and all links resolve.
+- Notes: Keep formatting clean and scannable on screen for recording one line at a time (e.g., `01 · 0:00–0:05 — ...` or a clean table/list with explicit word counts verified in Python).
+- **Claude Opus round-1 FIX items (ALL required):**
+  1. **Line 17:** Change to `"The AI runs in its own process, separate from the controller."` (11 words) to preserve D-013's process-isolation claim and remove the `"aid"` homophone.
+  2. **Line 31:** Change to `"QNX and Linux disk tests used different write modes."` (9 words) so `2:24–2:32` stays crisp for recording while the screen label carries `dd` vs `dd oflag=direct`.
+  3. **Line 21:** Change to `"Both took about twenty milliseconds from the detected exit."` (9 words) for calmer pacing on `1:30–1:42`.
+  4. **Line 18:** Change to `"Now we send it sig kill."` (6 words). Also optionally trim `"then"` from Line 09 if cleaner for `0:35–0:47` pacing.
+  5. **Handoff:** Re-run the programmatic word-count/sentence/shot-range check and whitespace checks after editing, update the `**Report:**` below to record the Opus round-1 fixes and post-fix check, and set `Status: DONE`. (Neon handles commit/push/merge after Opus round-2.)
+
+**Report:** Applied all five Claude Opus round-1 FIX items. Revised lines 17 and 18 for process isolation and
+the kill cue, shortened the recovery and disk-test narration in lines 21 and 31, and removed “then” from line 09.
+Python verified 32 sequentially numbered single sentences, at most 14 words per entry, and all 14 shot ranges
+matching the video script in order from 0:00 through 2:40. Both task links resolve, including the shot-list
+anchor, and Git whitespace checks passed for both files. Claude Code CLI (Opus) round-2 review returned **SHIP**;
+committed, verified by Neon, and merged into `main`. [Recording voiceover](../docs/voiceover.md)
+
+---
+
 ### T-022 Finalize video script and README with T-019, T-021, and live dashboard results
 - Status: DONE
 - Owner: Sol
