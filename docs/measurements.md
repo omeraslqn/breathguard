@@ -69,7 +69,7 @@ Other guest results:
 
 ### T-001 load comparison (same desktop, 60 s × 1 kHz `bg_rt_demo` each)
 
-Load generators: busy-loop CPU hogs at normal priority (Linux: `yes`×nproc=12; QNX guest: 4 shell busy loops on 2 vCPUs) and a `dd` 64 KiB write loop for disk I/O. RT = Linux `chrt -f 80`; QNX `on -p 60f` (FIFO 60 = D-007 lung-step priority). Scripts: `qnx/wsl/linux_loadtest.sh`, `qnx/wsl/guest/loadtest.sh`.
+The CPU load used 12 normal-priority `yes` processes on Linux and four shell busy loops on the two-vCPU QNX guest. The disk load used a `dd` loop with 64 KiB blocks. For the RT rows below, Linux used `chrt -f 80` and QNX used `on -p 60f` to launch the original demo at FIFO priority 60.
 
 | Scenario | Linux WSL2 max / overruns | QNX 8.0 (QEMU in WSL2) max / overruns |
 | --- | ---: | ---: |
@@ -80,4 +80,6 @@ Load generators: busy-loop CPU hogs at normal priority (Linux: `yes`×nproc=12; 
 
 p50/p99 (µs) — Linux: idle RT 128/141, hogs RT 8/2,943, hogs default 59/2,840, I/O RT 44/113. QNX: idle RT 197/258, hogs RT 36/102, hogs default 3,945/7,959, I/O RT 58/552.
 
-Reading: idle, both hold 1 kHz. Under CPU contention, the RT-prioritised Linux task missed 1,812 of 60,000 periods (worst 12.6 ms) while the QNX FIFO-60 task missed **none** (worst 0.28 ms) — even though QNX is one virtualization layer deeper. Without a real-time priority QNX degrades too (50k misses): the guarantee comes from QNX priority scheduling, which is exactly why BreathGuard assigns D-007 priorities. Note `bg_rt_demo` does not call `bg_qnx_set_role` itself; the QNX runs used `on -p 60f` (fix tracked as T-021).
+Under CPU contention, the Linux FIFO-80 run recorded 1,812 of 60,000 wakes at least 1 ms late (maximum 12.62 ms). The QNX FIFO-60 run recorded zero (maximum 0.28 ms), and the QNX default-priority control recorded 50,268.
+
+For a new guest run, start `sh /data/loadtest.sh` from a default-priority shell. It runs `./bg_rt_demo` directly for the RT cases. The demo applies `BG_LUNG_STEP` (FIFO 60, CPU 1, runmask `0x2`), locks process memory and prefaults the stack before arming the timer. With the same CPU hogs still running, the script uses `./bg_rt_demo --no-rt` to inherit the shell's scheduling and skip memory locking. The table predates this change. The Linux probe is `qnx/wsl/linux_loadtest.sh`.

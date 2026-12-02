@@ -1,5 +1,8 @@
 #include "bg_lung.h"
 #include "bg_platform.h"
+#ifdef __QNX__
+#include "bg_qnx.h"
+#endif
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -14,7 +17,11 @@ static int compare_ns(const void *a, const void *b)
     return (left > right) - (left < right);
 }
 
+#ifdef __QNX__
+int main(int argc, char *argv[])
+#else
 int main(void)
+#endif
 {
     uint64_t lateness[TICKS] = {0};
     bg_effort efforts[SECONDS / 3];
@@ -26,6 +33,28 @@ int main(void)
     bg_lung lung;
     bg_ctrl_init(&ctrl);
     bg_lung_init(&lung, efforts, sizeof efforts / sizeof *efforts);
+
+#ifdef __QNX__
+    if (argc == 2 && strcmp(argv[1], "--no-rt") == 0) {
+        puts("role=default");
+    } else if (argc == 1) {
+        int err = bg_qnx_set_role(BG_LUNG_STEP);
+        if (err) {
+            fprintf(stderr, "set BG_LUNG_STEP role: %s\n", strerror(err));
+            return EXIT_FAILURE;
+        }
+        err = bg_qnx_lock_and_prefault_stack();
+        if (err) {
+            fprintf(stderr, "lock memory and prefault stack: %s\n", strerror(err));
+            return EXIT_FAILURE;
+        }
+        printf("role=BG_LUNG_STEP policy=SCHED_FIFO priority=%d runmask=%#x\n",
+               BG_LUNG_STEP_PRIORITY, BG_LUNG_CTRL_RUNMASK);
+    } else {
+        fprintf(stderr, "usage: %s [--no-rt]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+#endif
 
     bg_timer timer;
     int err = bg_timer_start(&timer, UINT64_C(1000000000) / BG_SAMPLE_HZ);

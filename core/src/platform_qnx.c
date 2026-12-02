@@ -165,17 +165,15 @@ static int pin_thread(unsigned mask)
     return masks.run == mask && masks.inherit == mask ? 0 : EINVAL;
 }
 
-enum { BG_CTRL_PRIORITY = 59 };
-
 int bg_qnx_set_role(enum bg_role role)
 {
     static const int priorities[] = {
-        [BG_LUNG_STEP] = 60, [BG_CTRL] = BG_CTRL_PRIORITY, [BG_SUPERVISOR] = 40, [BG_RESMGR] = 12,
-        [BG_TELEMETRY] = 10, [BG_CHAOS] = 5, [BG_AID] = 24
+        [BG_LUNG_STEP] = BG_LUNG_STEP_PRIORITY, [BG_CTRL] = BG_CTRL_PRIORITY,
+        [BG_SUPERVISOR] = 40, [BG_RESMGR] = 12, [BG_TELEMETRY] = 10, [BG_CHAOS] = 5, [BG_AID] = 24
     };
     if ((unsigned)role >= sizeof priorities / sizeof *priorities)
         return EINVAL;
-    int err = pin_thread(role == BG_LUNG_STEP || role == BG_CTRL ? 0x2u : 0x1u);
+    int err = pin_thread(role == BG_LUNG_STEP || role == BG_CTRL ? BG_LUNG_CTRL_RUNMASK : 0x1u);
     if (err)
         return err;
     struct sched_param param = {.sched_priority = priorities[role]};

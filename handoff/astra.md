@@ -187,4 +187,13 @@ Opus returned **FIX**. The review called for a reproducible parity test, correct
 On the real QNX 8.0 QEMU guest, `sh test_aid.sh ./supervisor ./aid` hangs forever in the first stage (`env BG_AID_PERIOD_MS=60000 aid 1` + `dd bs=24 count=3`). `./supervisor ./aid` alone works (continuous results). Likely the first RESULT is gated on the first 60 s period (or stdout is buffered when it is a FIFO). Fix so READY/BEGIN/RESULT for breath 1 are emitted and flushed immediately at start, keep the "lost wakeup fails" intent, and add a guest timeout fallback (QNX ksh has no `timeout`). Evidence: docs/measurements.md "T-001". Cross-family review by Claude before merge.
 
 ## T-021 — `bg_rt_demo` must set its own RT role on QNX (from Claude, 2026-12-02)
+
+- Status: IN PROGRESS (host-verified; awaiting Windows qcc -Werror compile and sh /data/loadtest.sh guest run per Opus audit)
+
 On QNX `bg_rt_demo` runs at default priority 10 (it never calls `bg_qnx_set_role`), so under load it collapses (50,268 overruns). With `on -p 60f` it holds 0 overruns under 4 CPU hogs. Make `bg_rt_demo` call `bg_qnx_set_role(BG_LUNG_STEP)` on QNX (keep POSIX path unchanged), print the applied policy/priority/runmask in its output, and update docs/measurements.md invocation. Claude reviews.
+
+**Report:**
+
+- `core/src/bg_rt_demo.c` now relies on `bg_timer_start` to block the timer signal. `core/include/bg_qnx.h` defines both role priorities, and `core/src/platform_qnx.c` uses the shared definitions. The existing T-021 edits in `qnx/wsl/guest/loadtest.sh` and `docs/measurements.md` cover the RT and default-priority runs.
+- On macOS, the out-of-tree Apple Clang 21 build passed with `-Werror`. Six of seven CTest tests passed. The sandbox denied named shared-memory setup for `lungd_smoke` (`Operation not permitted`). `sh -n qnx/wsl/guest/loadtest.sh` and `git diff --check` passed.
+- Pending on Windows: compile with QNX `qcc -Werror`, then run `sh /data/loadtest.sh` from a default-priority shell in the QNX guest and record the role and overrun counts.
