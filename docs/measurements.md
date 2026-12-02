@@ -66,3 +66,18 @@ Other guest results:
 - `test_supervisor.sh`: pass. Recovery: exit fault → ready 10.0 ms; stall fault → ready 139.9 ms; exit → ready 150.0 ms; fault → first fresh result 349.9 ms.
 - `./supervisor ./aid`: runs continuously, results breath=1..644+ with classes 0–4 from the demo windows.
 - `test_aid.sh`: **stalls in its first (standalone) stage** — no 3×24-byte READY/BEGIN/RESULT records arrive on QNX with `BG_AID_PERIOD_MS=60000`. See handoff/astra.md T-019.
+
+### T-001 load comparison (same desktop, 60 s × 1 kHz `bg_rt_demo` each)
+
+Load generators: busy-loop CPU hogs at normal priority (Linux: `yes`×nproc=12; QNX guest: 4 shell busy loops on 2 vCPUs) and a `dd` 64 KiB write loop for disk I/O. RT = Linux `chrt -f 80`; QNX `on -p 60f` (FIFO 60 = D-007 lung-step priority). Scripts: `qnx/wsl/linux_loadtest.sh`, `qnx/wsl/guest/loadtest.sh`.
+
+| Scenario | Linux WSL2 max / overruns | QNX 8.0 (QEMU in WSL2) max / overruns |
+| --- | ---: | ---: |
+| Idle, RT | 0.43 ms / 0 | 0.64 ms / 0 |
+| **CPU hogs, RT** | **12.62 ms / 1,812** | **0.28 ms / 0** |
+| CPU hogs, default priority | 104.2 ms / 1,597 | 15.97 ms / 50,268 |
+| 2 hogs + disk I/O, RT | 7.96 ms / 33 | 2.34 ms / 3 |
+
+p50/p99 (µs) — Linux: idle RT 128/141, hogs RT 8/2,943, hogs default 59/2,840, I/O RT 44/113. QNX: idle RT 197/258, hogs RT 36/102, hogs default 3,945/7,959, I/O RT 58/552.
+
+Reading: idle, both hold 1 kHz. Under CPU contention, the RT-prioritised Linux task missed 1,812 of 60,000 periods (worst 12.6 ms) while the QNX FIFO-60 task missed **none** (worst 0.28 ms) — even though QNX is one virtualization layer deeper. Without a real-time priority QNX degrades too (50k misses): the guarantee comes from QNX priority scheduling, which is exactly why BreathGuard assigns D-007 priorities. Note `bg_rt_demo` does not call `bg_qnx_set_role` itself; the QNX runs used `on -p 60f` (fix tracked as T-021).

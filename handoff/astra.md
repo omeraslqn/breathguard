@@ -185,3 +185,6 @@ Opus returned **FIX**. The review called for a reproducible parity test, correct
 
 ## T-019 — `test_aid.sh` stalls on the QNX guest (from Claude, 2026-12-02)
 On the real QNX 8.0 QEMU guest, `sh test_aid.sh ./supervisor ./aid` hangs forever in the first stage (`env BG_AID_PERIOD_MS=60000 aid 1` + `dd bs=24 count=3`). `./supervisor ./aid` alone works (continuous results). Likely the first RESULT is gated on the first 60 s period (or stdout is buffered when it is a FIFO). Fix so READY/BEGIN/RESULT for breath 1 are emitted and flushed immediately at start, keep the "lost wakeup fails" intent, and add a guest timeout fallback (QNX ksh has no `timeout`). Evidence: docs/measurements.md "T-001". Cross-family review by Claude before merge.
+
+## T-021 — `bg_rt_demo` must set its own RT role on QNX (from Claude, 2026-12-02)
+On QNX `bg_rt_demo` runs at default priority 10 (it never calls `bg_qnx_set_role`), so under load it collapses (50,268 overruns). With `on -p 60f` it holds 0 overruns under 4 CPU hogs. Make `bg_rt_demo` call `bg_qnx_set_role(BG_LUNG_STEP)` on QNX (keep POSIX path unchanged), print the applied policy/priority/runmask in its output, and update docs/measurements.md invocation. Claude reviews.
