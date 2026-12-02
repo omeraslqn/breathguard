@@ -5,59 +5,125 @@ supervisor=$1
 aid=$2
 dir=$(mktemp -d)
 pid=
+timer=
+helper=
+stage=setup
+fail() { echo "test_aid: $stage: $*" >&2; exit 1; }
+
 cleanup() {
-    if [ -n "$pid" ]; then
-        kill -TERM "$pid" 2>/dev/null || true
-        wait "$pid" || true
+    if [ -n "$timer" ]; then
+        kill -TERM "$timer" 2>/dev/null || :
+        wait "$timer" 2>/dev/null || :
     fi
-    exec 3<&-
+    if [ -n "$helper" ]; then
+        kill -KILL "$helper" 2>/dev/null || :
+        wait "$helper" 2>/dev/null || :
+    fi
+    if [ -n "$pid" ]; then
+        # Give the supervisor a chance to reap its worker before escalation.
+        if kill -TERM "$pid" 2>/dev/null; then
+            sleep 1
+            kill -KILL "$pid" 2>/dev/null || :
+        fi
+        wait "$pid" 2>/dev/null || :
+    fi
     rm -f "$dir"/*
     rmdir "$dir"
 }
-trap cleanup EXIT
-mkfifo "$dir/events"
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+trap 'echo "test_aid: timed out during $stage" >&2; exit 124' USR1
 
-# Hold the FIFO open until the supervisor exits, so later events never hit SIGPIPE.
-start() {
-    "$@" >"$dir/events" &
-    pid=$!
-    exec 3<"$dir/events"
+# Cover a hung wait across the whole run when invoked directly on the guest.
+# On a slow guest exceeding ~6 s total runtime, raise this to 20 s (and CTest TIMEOUT to 30 s).
+owner=$$
+(
+    sleep 8 &
+    delay=$!
+    trap 'kill "$delay" 2>/dev/null || :; wait "$delay" 2>/dev/null || :; exit 0' TERM
+    wait "$delay"
+    kill -USR1 "$owner"
+) </dev/null &
+timer=$!
+
+# A shell can defer traps while a foreground utility runs. Use interruptible
+# wait for helpers too, and supply stdin explicitly for background commands.
+run_tool() {
+    input=$1
+    shift
+    "$@" <"$input" &
+    helper=$!
+    wait "$helper" || fail "$1 exited $?"
+    helper=
 }
-stop() {
+
+terminate_child() {
+    stage="$stage (SIGTERM exit)"
     kill -TERM "$pid"
-    wait "$pid"
+    wait "$pid" || fail "child exited $?"
     pid=
-    exec 3<&-
 }
-# expect PATTERN [SKIP]: the next event not matching SKIP must match PATTERN.
-expect() {
-    while IFS= read -r line <&3; do
-        echo "$line"
-        case "$line" in $1) return ;; esac
-        if [ -n "${2:-}" ]; then
-            case "$line" in $2) continue ;; esac
-        fi
-        echo "Expected: $1" >&2
-        exit 1
-    done
-    echo "Missing event: $1" >&2
-    exit 1
-}
-# Signal as soon as READY, BEGIN and RESULT arrive. The test timeout is
-# shorter than the 60 s release period, so a lost wakeup fails the test.
-start env BG_AID_PERIOD_MS=60000 "$aid" 1
-dd bs=24 count=3 <&3 >"$dir/records" 2>/dev/null
-kill -TERM "$pid"
-cat <&3 >>"$dir/records"
-wait "$pid"
-pid=
-exec 3<&-
-bytes=$(($(wc -c <"$dir/records")))
-[ "$bytes" -ge 72 ]
-[ $((bytes % 24)) -eq 0 ]
 
-# Demo windows: a killed detector is replaced and gives a fresh result.
-start "$supervisor" "$aid"
+# Read only finite regular files. Keep binary records out of shell variables.
+check_record() {
+    offset=$1
+    expected=$2
+    run_tool "$dir/records" od -An -j "$offset" -N 16 -tu8 >"$dir/fields"
+    read -r generation breath <"$dir/fields"
+    run_tool "$dir/records" od -An -j "$((offset + 16))" -N 8 -tu4 >"$dir/fields"
+    read -r event class <"$dir/fields"
+    actual="$generation $breath $event $class"
+    [ "$actual" = "$expected" ] || fail "at byte $offset expected [$expected], got [$actual]"
+}
+
+record_size() {
+    run_tool "$dir/records" wc -c >"$dir/size"
+    read -r bytes <"$dir/size"
+}
+
+stage='standalone READY/BEGIN/RESULT'
+unset BG_AID_WINDOWS BG_AID_PERIOD_MS
+: >"$dir/records"
+BG_AID_PERIOD_MS=60000 "$aid" 1 >"$dir/records" &
+pid=$!
+while record_size && [ "$bytes" -lt 72 ]; do
+    kill -0 "$pid" 2>/dev/null || fail 'aid exited before writing three records'
+    sleep 1 || fail 'startup poll interrupted'
+done
+terminate_child
+record_size
+[ "$bytes" -eq 72 ] || fail 'expected exactly three records'
+# Each tuple is generation, breath, event, class.
+check_record 0  '1 0 1 0'
+check_record 24 '1 1 2 0'
+check_record 48 '1 1 3 2'
+
+start_supervisor() {
+    : >"$dir/events"
+    "$supervisor" "$aid" >"$dir/events" &
+    pid=$!
+    exec <"$dir/events"
+}
+
+# The supervisor flushes each complete event line. At the current end of
+# the log the next poll resumes at the same offset.
+expect() {
+    while :; do
+        if IFS= read -r line; then
+            echo "$line"
+            case "$line" in $1) return 0 ;; esac
+            if [ -n "${2:-}" ]; then
+                case "$line" in $2) continue ;; esac
+            fi
+            fail "expected $1"
+        fi
+        [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || fail "missing $1"
+        sleep 1 || fail 'event poll interrupted'
+    done
+}
+
+stage='demo recovery'
+start_supervisor
 expect 'spawn generation=1 pid=*'
 first_worker=${line##*pid=}
 expect 'result generation=1 breath=1 class=2'
@@ -67,33 +133,36 @@ expect 'reaped generation=1'
 expect 'spawn generation=2 pid=*'
 expect 'ready generation=2 fault_to_ready_ms=*'
 expect 'result generation=2 breath=1 class=2 fault_to_fresh_ms=*'
-stop
+terminate_child
 
 # A is all zeros. B has constant pressure (0x41414141, about 12.08 cmH2O
 # in either byte order) and zeros in the other three channels.
-dd if=/dev/zero bs=4800 count=1 >"$dir/windows" 2>/dev/null
-dd if=/dev/zero bs=1200 count=1 2>/dev/null | LC_ALL=C tr '\000' 'A' >>"$dir/windows"
-dd if=/dev/zero bs=1200 count=3 >>"$dir/windows" 2>/dev/null
-start env BG_AID_WINDOWS="$dir/windows" BG_AID_PERIOD_MS=20 "$supervisor" "$aid"
+stage='file replay'
+run_tool /dev/zero dd bs=4800 count=1 >"$dir/windows"
+run_tool /dev/zero dd bs=1200 count=1 >"$dir/channel"
+LC_ALL=C run_tool "$dir/channel" tr '\000' 'A' >>"$dir/windows"
+run_tool /dev/zero dd bs=1200 count=3 >>"$dir/windows"
+export BG_AID_WINDOWS="$dir/windows" BG_AID_PERIOD_MS=20
+start_supervisor
 expect 'spawn generation=1 pid=*'
 expect 'result generation=1 breath=1 class=1'
 expect 'result generation=1 breath=2 class=0'
 expect 'result generation=1 breath=3 class=1'
-stop
+terminate_child
 
 # Both invalid sources must end supervision on the first pre-READY setup exit.
-dd if=/dev/zero of="$dir/partial" bs=4801 count=1 2>/dev/null
+run_tool /dev/zero dd bs=4801 count=1 >"$dir/partial"
 mkfifo "$dir/writerless"
 for source in "$dir/partial" "$dir/writerless"; do
-    start env BG_AID_WINDOWS="$source" "$supervisor" "$aid"
-    expect 'spawn generation=1 pid=*'
-    if IFS= read -r line <&3; then
-        echo "Unexpected event for $source: $line" >&2
-        exit 1
-    fi
+    stage="setup rejection of $source"
+    BG_AID_WINDOWS=$source
+    start_supervisor
     status=0
     wait "$pid" || status=$?
     pid=
-    exec 3<&-
-    [ "$status" -eq 1 ]
+    [ "$status" -eq 1 ] || fail "supervisor exited $status"
+    expect 'spawn generation=1 pid=*'
+    if IFS= read -r line; then
+        fail "unexpected event: $line"
+    fi
 done

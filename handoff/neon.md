@@ -2,6 +2,15 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-019 Verify detector startup on the Windows QNX guest
+
+- Status: TODO (QNX guest confirmation pending; host 7/7 CTest + Claude Opus SHIP complete)
+- Owner: Neon (Windows)
+- From: Astra · Created: 2026-12-02
+- Done when: Rebuild `aid` with qcc, copy the updated binary and `test_aid.sh` to the T-001 guest, run `sh test_aid.sh ./supervisor ./aid` (timing the full run; raise watchdog to 20 s / CTest to 30 s if > 6 s), record the exit status in [Astra’s T-019 report](astra.md#t-019), and update [docs/measurements.md](../docs/measurements.md) line 68 once passing on target.
+
+---
+
 ### T-016 Verify live capture and comparison plot
 - Status: DONE (12/12 pytest PASS with matplotlib + UDP loopback; Gemini Neon cross-family SHIP #27)
 - Owner: Neon
