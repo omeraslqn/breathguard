@@ -119,7 +119,7 @@ static int wait_release(const bg_clock *clock, uint64_t *release, uint64_t perio
         return errno;
 
     *release += period_ns;
-    uint64_t now;
+    uint64_t now = 0;
     int err;
     while (!(err = bg_clock_now_ns(clock, &now)) && now < *release && !stopping) {
         uint64_t delay = *release - now;

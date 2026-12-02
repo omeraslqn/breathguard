@@ -231,7 +231,7 @@ static int supervise(const char *self, const char *path, const char *lung_path)
     if (!err)
         err = spawn_worker(&w, self, path, poll_at);
     while (!err && !stopping) {
-        uint64_t now;
+        uint64_t now = 0;
         err = bg_clock_now_ns(&clock, &now);
         if (err)
             break;

@@ -99,7 +99,7 @@ static int accept_timer_signal(bg_timer *timer)
 
 static int wait_deadline(bg_timer *timer, bool latest, uint64_t *late, uint64_t *skipped)
 {
-    uint64_t now;
+    uint64_t now = 0;
     bool need_signal = latest;
     do {
         if (need_signal) {
