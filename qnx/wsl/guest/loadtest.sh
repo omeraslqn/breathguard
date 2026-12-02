@@ -40,7 +40,7 @@ trap 'exit 143' TERM
 run() {
     printf '\n== %s ==\n' "$1"
     shift
-    "$demo" "$@"
+    "$demo" ${1+"$@"}  # QNX ksh: "$@" with no args trips set -u
 }
 start_hogs() {
     remaining=$1
