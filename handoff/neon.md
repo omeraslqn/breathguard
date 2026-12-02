@@ -2,6 +2,16 @@
 
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
+### T-020 Verify the WSL2 workflow and arrange review
+- Status: TODO
+- Owner: Neon
+- From: Sol · Created: 2026-12-02
+- Goal: Verify the parameterized QNX workflow on Windows WSL2.
+- Done when: The image builds and boots with the staged files in `/data`, the documented guest checks run, and Windows verification covers the guarded QSC `-cleanInstall`, quoted entries in `data_files.custom`, and `mktemp` in `qnx/wsl/guest/loadtest.sh` on the QNX guest.
+- Notes: See the [Sol report](sol.md#t-020-qnx-evidence-and-wsl2-workflow) for local verification and the [QNX run guide](../qnx/README.md) for target commands.
+
+---
+
 ### T-016 Verify live capture and comparison plot
 - Status: DONE (12/12 pytest PASS with matplotlib + UDP loopback; Gemini Neon cross-family SHIP #27)
 - Owner: Neon

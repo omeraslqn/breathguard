@@ -123,3 +123,18 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
   (`Codex ↔ Claude`) remains unchanged.
 - **Why:** Preserves Claude Pro quota shared between Claude Code CLI and claude.ai chat.
 - **By:** Ömer
+
+## D-013 · 2026-12-02 · Lead with fault isolation and bounded recovery
+
+- **Decision:** Keep “Every breath on time, even when the AI fails” as the design goal. The headline claim is
+  process isolation and bounded supervisor recovery. Present the separate timer test with its measured late-wake
+  counts. Drop “QNX is faster than Linux” as a headline claim.
+- **Evidence:** Idle Linux in WSL2 with `chrt -f 80` recorded lower p50, p99 and maximum wake lateness than both
+  idle QNX runs. QNX 8.0 ran in QEMU inside WSL2, while Linux ran directly in WSL2. At 1 kHz under two
+  virtualization layers, QNX recorded 1 of 60,000 wakes at least 1 ms late in run 1 and 0 of 60,000 in run 2.
+  The supervisor fault test reached a fresh result in 349.9 ms.
+  [T-001 measurements](measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
+- **Consequences:** Disclose both virtualization setups and scheduler settings when presenting timing. Report
+  timer wakes, plant command deadlines and AI recovery as distinct measurements. The loaded comparison and
+  guest networking remain pending.
+- **By:** Sol, from T-001 measurements

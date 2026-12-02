@@ -1,15 +1,66 @@
 #!/bin/sh
-# BreathGuard QNX yuk testi (QNX konsolunda: cd /data && sh loadtest.sh)
-cd /data
-run() { echo "== $1"; ./bg_rt_demo | tr '\n' ' '; echo; }
-run "QNX idle"
-pids=""
-for i in 1 2 3 4; do ( while :; do :; done ) & pids="$pids $!"; done
-run "QNX + 4x CPU hog (normal priority)"
-kill $pids 2>/dev/null; wait 2>/dev/null
-pids=""
-( while :; do dd if=/dev/zero of=/tmp/bg_io.bin bs=64k count=256 2>/dev/null; rm -f /tmp/bg_io.bin; done ) & pids="$pids $!"
-for i in 1 2; do ( while :; do :; done ) & pids="$pids $!"; done
-run "QNX + 2x CPU hog + disk I/O loop"
-kill $pids 2>/dev/null; wait 2>/dev/null; rm -f /tmp/bg_io.bin
-echo "== bitti"
+# Run the idle timer benchmark and load probes from the QNX console.
+set -eu
+
+demo=${BG_RT_DEMO:-"${GUEST_DATA_DIR:-/data}/bg_rt_demo"}
+cpu_hogs=${CPU_HOG_COUNT:-4}
+if [ ! -x "$demo" ]; then
+    printf 'Stage bg_rt_demo in the guest or set BG_RT_DEMO to its path: %s\n' "$demo" >&2
+    exit 1
+fi
+case "$cpu_hogs" in
+    0*|*[!0-9]*)
+        printf '%s\n' 'CPU_HOG_COUNT must be a positive integer.' >&2
+        exit 1
+        ;;
+esac
+
+pids=
+scratch_dir=
+stop_load() {
+    for pid in $pids; do
+        kill "$pid" 2>/dev/null || true
+    done
+    for pid in $pids; do
+        wait "$pid" 2>/dev/null || true
+    done
+    pids=
+}
+cleanup() {
+    stop_load
+    if [ -n "$scratch_dir" ]; then
+        rm -f "$scratch_dir/io.bin"
+        rmdir "$scratch_dir"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+run() {
+    printf '\n== %s ==\n' "$1"
+    "$demo"
+}
+start_hogs() {
+    remaining=$1
+    while [ "$remaining" -gt 0 ]; do
+        (while :; do :; done) &
+        pids="$pids $!"
+        remaining=$((remaining - 1))
+    done
+}
+
+run 'QNX idle'
+start_hogs "$cpu_hogs"
+run "QNX + $cpu_hogs CPU hogs (normal priority)"
+stop_load
+
+scratch_dir=$(mktemp -d "${TMPDIR:-/tmp}/bg-qnx-load.XXXXXX")
+(
+    while dd if=/dev/zero of="$scratch_dir/io.bin" bs=64k count=256 2>/dev/null; do
+        :
+    done
+) &
+pids="$pids $!"
+start_hogs 2
+run 'QNX + 2 CPU hogs + disk I/O'

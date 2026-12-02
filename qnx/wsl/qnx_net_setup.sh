@@ -1,17 +1,45 @@
 #!/usr/bin/env bash
-# BreathGuard - QNX QEMU sanal makinesine ag (virbr0 koprusu + DHCP), QNX dokumanindaki yontem
-# Kullanim (Ubuntu, QNX KAPALIYKEN): bash /mnt/c/Users/osman/Documents/Devpost/qnx_net_setup.sh
-set -e
-sudo -v
-sudo apt install -y libvirt-daemon-system dnsmasq-base qemu-system-x86 >/dev/null
-sudo systemctl enable --now libvirtd 2>/dev/null || sudo service libvirtd start
-sudo virsh net-autostart default >/dev/null 2>&1 || true
-sudo virsh net-start default 2>/dev/null || true
-sudo mkdir -p /etc/qemu /usr/local/etc/qemu
-echo "allow virbr0" | sudo tee /etc/qemu/bridge.conf >/dev/null
-sudo ln -sf /etc/qemu/bridge.conf /usr/local/etc/qemu/bridge.conf
-for h in /usr/lib/qemu/qemu-bridge-helper /usr/libexec/qemu-bridge-helper; do [ -f "$h" ] && sudo chmod u+s "$h" && echo "bridge-helper: $h"; done
-sudo usermod -aG libvirt,kvm "$USER" || true
-echo; ip -4 addr show virbr0 | grep inet && echo "TAMAM: virbr0 hazir (host = 192.168.122.1)" || echo "HATA: virbr0 yok"
-echo "Simdi QNX'i yeniden ac:  bash /mnt/c/Users/osman/Documents/Devpost/qnx_add_files.sh"
-echo "QNX konsolunda:          ifconfig vtnet0   (192.168.122.x bekleniyor)"
+# Prepare a libvirt bridge in WSL2 with the QNX VM stopped.
+set -euo pipefail
+
+network=${LIBVIRT_NETWORK:-default}
+bridge_config=${QEMU_BRIDGE_CONFIG:-/etc/qemu/bridge.conf}
+compat_config=${QEMU_BRIDGE_COMPAT_CONFIG:-/usr/local/etc/qemu/bridge.conf}
+
+sudo apt install -y libvirt-daemon-system dnsmasq-base qemu-system-x86
+sudo systemctl enable --now libvirtd || sudo service libvirtd start
+sudo virsh net-autostart "$network"
+if ! sudo virsh net-start "$network"; then
+    # net-start also fails if the requested network is already running.
+    sudo virsh net-list --name | grep -Fx "$network" > /dev/null
+fi
+bridge=$(LC_ALL=C sudo virsh net-info "$network" | awk '$1 == "Bridge:" { print $2 }')
+if [[ -z "$bridge" ]]; then
+    printf 'No bridge found for libvirt network %s.\n' "$network" >&2
+    exit 1
+fi
+
+for config in "$bridge_config" "$compat_config"; do
+    if ! sudo grep -Fxq "allow $bridge" "$config" 2>/dev/null; then
+        sudo mkdir -p -- "$(dirname -- "$config")"
+        printf '\nallow %s\n' "$bridge" | sudo tee -a "$config" > /dev/null
+    fi
+done
+
+helper=${QEMU_BRIDGE_HELPER:-}
+if [[ -z "$helper" ]]; then
+    for candidate in /usr/lib/qemu/qemu-bridge-helper /usr/libexec/qemu-bridge-helper; do
+        if [[ -x "$candidate" ]]; then
+            helper=$candidate
+            break
+        fi
+    done
+fi
+if [[ ! -x "$helper" ]]; then
+    printf '%s\n' 'Set QEMU_BRIDGE_HELPER to the installed qemu-bridge-helper executable.' >&2
+    exit 1
+fi
+sudo chmod u+s -- "$helper"
+sudo usermod -aG libvirt,kvm "$(id -un)"
+ip -4 addr show dev "$bridge"
+printf '%s\n' 'Boot the QNX VM and check ifconfig vtnet0 for a reachable IPv4 address.'

@@ -1,102 +1,109 @@
-# BreathGuard on QNX 8.0 (`qnx/`)
+# BreathGuard on QNX 8.0
 
-> Host OS decision (see [docs/decisions.md](../docs/decisions.md) `D-006`): **Windows 10/11 (x86_64)** running QNX SDP 8.0 + QEMU x86_64 target. macOS / Apple Silicon is not supported as a QNX SDP 8.0 host.
->
-> **License boundary:** Do NOT commit any QNX SDP binaries, headers, target images (`.ifs`, `.qcow2`, `.vmdk`), or license files into this repo.
+The measured setup used Windows 11 x86-64, WSL2 Ubuntu 26.04 with KVM available, and QNX SDP 8.0 Build 141
+installed inside WSL2. QEMU ran a two-vCPU, 1 GB QNX 8.0 guest inside WSL2. Linux ran directly in WSL2.
+[T-001 measurements](../docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
-## T-001 Windows Quick-Start Guide
+Keep SDP binaries, headers, images and licenses outside the repository.
 
-Follow these steps on the **Windows 10/11 x86_64 desktop** to bring up QNX SDP 8.0 and run the first QEMU x86_64 C program.
+## Set up WSL2 and boot QNX
 
-### 1. Accounts & Free Non-Commercial License
-1. Register for the hackathon on https://qnx.devpost.com/.
-2. Create/sign in to your **myQNX** account and request the free **QNX Everywhere (Non-Commercial)** license for QNX SDP 8.0 at:
-   - https://www.qnx.com/getqnx
-   - Program page: https://blackberry.qnx.com/en/products/qnx-everywhere
-3. Confirm your QNX SDP 8.0 Non-Commercial license appears under your myQNX profile.
+Request the QNX SDP 8.0 non-commercial license through myQNX and download the **Linux Hosts** QNX Software
+Center installer. Run setup from the BreathGuard checkout in WSL2 Ubuntu. Set `DOWNLOADS_DIR` if the installer
+is outside `$HOME/Downloads`. [WSL2 scripts](wsl/) · [QNX Everywhere](https://www.qnx.com/getqnx) · [QNX Software Center CLI](https://www.qnx.com/developers/docs/qsc/com.qnx.doc.qsc.user_guide/topic/commandline_qsc.html)
 
-### 2. Install QNX Software Center (QSC) & QNX SDP 8.0 on Windows
-1. Download the **QNX Software Center (Windows x86_64)** installer from your myQNX Download Center and run the installer (accepting the default path, e.g. `C:\qnx` or `C:\Users\<user>\qnx800`).
-2. Launch **QNX Software Center** from the Start Menu and sign in with your **myQNX** credentials.
-3. Activate/bind your **QNX SDP 8.0 Non-Commercial** license when prompted.
-4. In QSC, install:
-   - **QNX Software Development Platform 8.0** (`com.qnx.qnx800`)
-   - **QNX SDP 8.0 Quick Start Target Image for QEMU** (`com.qnx.qnx800.quickstart.qemu`) — optional/reference QSTI; we can also build minimal QEMU images with `mkqnximage`.
-5. Ensure **Git**, **CMake**, **Ninja**, **QEMU (`qemu-system-x86_64`)**, and **VS Code** (with the *QNX Toolkit* extension) or **Antigravity** are installed on the Windows PC, then clone this repo:
-   ```powershell
-   git clone https://github.com/omeraslqn/breathguard.git
-   cd breathguard
-   ```
-
-### 3. Initialize the QNX SDP 8.0 Environment
-Open a Windows **Command Prompt (`cmd.exe`)** and source the SDP environment script from your SDP installation directory (adjust `C:\qnx800` to your actual install path):
-```cmd
-C:\qnx800\qnxsdp-env.bat
-qcc -V
+```bash
+bash qnx/wsl/setup_wsl_qnx.sh
 ```
-*(If `mkqnximage` or QSTI scripts require a Linux shell/networking stack on Windows, WSL2 Ubuntu is the documented fallback host for running the Linux SDP + `qemu-system-x86_64`.)*
 
-### 4. Create and Boot a QEMU x86_64 QNX 8.0 Target
-In a scratch directory **outside** the git repo (for example `C:\qnx-work\qemu-x86_64`):
-```cmd
-mkdir C:\qnx-work\qemu-x86_64
-cd C:\qnx-work\qemu-x86_64
-mkqnximage --type=qemu --arch=x86_64
-mkqnximage --run
+If setup adds your user to the `kvm` group, start a new WSL login session and check access to `/dev/kvm`.
+Then build the image and stage BreathGuard from the repo root. [QNX mkqnximage reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/m/mkqnximage.html)
+
+```bash
+bash qnx/wsl/qnx_vm.sh
+bash qnx/wsl/qnx_build_bg.sh
 ```
-Or, if using the unpacked **Quick Start Target Image (`com.qnx.qnx800.quickstart.qemu`)**, follow the `README.md` inside `<QNX_SDP_ROOT>\images\qemu` (see https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/qsti_qemu/getting_started.html).
 
-Verify inside the QNX shell over SSH/serial:
+The build script uses `qcc -Vgcc_ntox86_64` through the CMake toolchain, builds a separate native Linux
+copy, then calls `qnx_add_files.sh`. That script writes `local/snippets/data_files.custom` in the image
+directory and stages the files under `/data` in the guest. Use the QEMU console for the checks below.
+
 ```sh
-uname -a
-pidin info
-```
-
-### 5. Cross-Compile and Run a C11 `"hello"` Smoke Test
-Write a minimal `hello.c` in your scratch directory (or later from `core/`):
-```c
-#include <stdio.h>
-int main(void) {
-    printf("Hello from QNX 8.0!\n");
-    return 0;
-}
-```
-Build on the Windows host for `x86_64`:
-```cmd
-qcc -Vgcc_ntox86_64 -std=c11 -Wall -Wextra -O2 hello.c -o hello
-```
-Copy `hello` to the running QEMU target (via `scp` / QNX VM shared IP shown by `ifconfig` inside QEMU) and execute it on the QNX target:
-```sh
+cd /data
 ./hello
+pidin info
+./test_lungd_smoke
+./test_boundary_parity
+sh test_supervisor.sh ./supervisor ./supervisor_worker
+./bg_rt_demo
 ```
-Record the exact working commands, host paths, QEMU flags, and target IP/SSH steps back into this file during **T-001**.
 
-### 6. T-001 Feature Verification Checklist
-Once the QEMU target is booted, verify each item from `handoff/neon.md` (`T-001`) and update [docs/qnx-features.md](../docs/qnx-features.md) from desk-study status to `AVAILABLE`, `NOT AVAILABLE`, or `ALTERNATIVE` with real command output:
-- [ ] Confirm APS status on target (`sched_aps` / `<sys/sched_aps.h>` absent in 8.0; verify `SCHED_SPORADIC` / priorities).
-- [ ] Run a 1 kHz periodic timer test (`timer_create(CLOCK_MONOTONIC, ...)` + `TIMER_TOLERANCE` / pulses) and measure jitter.
-- [ ] Verify `<sys/resmgr.h>` / `resmgr_attach` compiles and attaches `/dev/test`.
-- [ ] Verify `ChannelCreate` / `MsgSend` / `MsgReceive` / `MsgSendPulse` round-trip.
-- [ ] Check whether `ham` and `<ha/ham.h>` (`libham`) exist in the SDP & QEMU target image.
-- [ ] Check `pidin`, `top`, `tracelogger`, and whether `procnto-smp-instr` is available in the QEMU image.
+Check for two processors in `pidin info` before running the native plant. T-001 reported
+`CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB`. To inspect options or stop the guest, run this block in a
+second WSL2 terminal:
+
+```bash
+(
+  source "${QNX_SDP_ROOT:-$HOME/qnx800}/qnxsdp-env.sh"
+  cd "${QNX_WORK_DIR:-$HOME/bg-qnx}/vm" || exit
+  mkqnximage --options
+  mkqnximage --stop
+)
+```
+
+### Script settings
+
+Set these environment variables when using paths that differ from the defaults. Use the same values in each
+terminal that builds or runs the image.
+
+| Variable | Default or use |
+| --- | --- |
+| `QNX_SDP_ROOT` | `$HOME/qnx800`, the Linux SDP install directory |
+| `QNX_QSC_ROOT` | `$HOME/qnx/qnxsoftwarecenter`, the QNX Software Center install directory |
+| `DOWNLOADS_DIR` | `$WIN_HOME/Downloads` when `WIN_HOME` is set, otherwise `$HOME/Downloads`. Set `WIN_HOME` to the mounted Windows profile directory when needed. |
+| `QNX_INSTALLER` | Optional explicit path to the Linux installer. Otherwise setup searches `DOWNLOADS_DIR`. |
+| `QNX_WORK_DIR` | `$HOME/bg-qnx`, with the image in `vm/` and staged binaries in `bin/` |
+| `REPO_DIR` | Repository containing the scripts. Set it to use another checkout. |
+| `BUNDLE`, `BUNDLE_REF` | Optional Git bundle file and branch (default `main`). The build script clones into a new `REPO_DIR` or fast-forwards the checked-out branch from the bundle. |
+| `QNX_BUILD_DIR`, `LINUX_BUILD_DIR` | `build-qnx` and `build-linux` under `REPO_DIR` |
+| `GUEST_FILES` | Directory of guest files to stage alongside the binaries. Defaults to the `guest/` directory next to the scripts. |
+
+### Load probes and networking
+
+Stop the QNX VM before running the Linux probe. Run the guest probe at the QEMU console. Both accept
+`BG_RT_DEMO` to override the executable, `TMPDIR` for I/O scratch space, and `CPU_HOG_COUNT` to
+override the CPU-only load (the WSL2 CPU count on Linux, four hogs on QNX). The guest executable defaults to
+`$GUEST_DATA_DIR/bg_rt_demo` with `GUEST_DATA_DIR=/data`.
+
+```bash
+# WSL2 Ubuntu, from the repo root
+bash qnx/wsl/linux_loadtest.sh
+```
+
+To repeat just the measured Linux idle configuration, run `sudo chrt -f 80 ./build-linux/bg_rt_demo`.
+
+```sh
+# QNX guest console
+sh /data/loadtest.sh
+```
+
+These are local probes. The loaded QNX/Linux comparison is pending. In T-001, `vtnet0` had only a
+link-local IPv4 address, so the dashboard's end-to-end guest networking is also pending.
+`qnx/wsl/qnx_net_setup.sh` prepares a libvirt bridge on WSL2 with the guest stopped. Use
+`LIBVIRT_NETWORK` to override the default network and `QEMU_BRIDGE_HELPER`, `QEMU_BRIDGE_CONFIG`
+or `QEMU_BRIDGE_COMPAT_CONFIG` to override QEMU's host paths. Boot again and check `ifconfig vtnet0`
+and telemetry reachability before recording. [Capture commands](../docs/video-script.md#capture-commands)
 
 ## T-011 plant and supervisor
 
-From the repository root in the SDP command prompt, configure a separate x86_64 build with Ninja.
+The image must allow the D-007 thread settings, a public pulse channel, attachment of `/dev/lung`, memory
+locking and a sub-tick timer. Setup errors go to stderr. [Thread settings](../docs/architecture-review.md) · [QNX timer abilities](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timer_settime.html)
 
-```cmd
-cmake -S . -B build-qnx -G Ninja -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
-cmake --build build-qnx
-```
+1. From `/data`, start `./ctrl` in one guest shell. Copy the PID and CHID from its output into `./lungd PID CHID` in a second shell. This starts the 1 kHz simulated plant with default ventilator settings and an empty patient effort schedule.
+2. Run `cat /dev/lung` from another shell. Each open returns one snapshot with `p_aw_cmH2O`, `flow_Lps` and the current tick. Stop the controller and read again to observe the tick advancing with `backup=1`. Restart both processes for a fresh run.
+3. Run `./bg_rt_demo` separately for the 60 s wake-lateness benchmark. The plant snapshot counts skipped releases and invalid or missing commands separately.
 
-Copy `ctrl`, `lungd`, `supervisor`, `aid`, `test_lungd_smoke` and `bg_rt_demo` from that build to the two-vCPU guest. The image must allow the D-007 thread settings, a public pulse channel, attachment of `/dev/lung`, memory locking and a sub-tick timer. Setup errors go to stderr. [Thread settings](../docs/architecture-review.md) · [QNX timer abilities](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.lib_ref/topic/t/timer_settime.html)
-
-1. Run `./test_lungd_smoke` in the guest to check both views of the named shared-memory exchange.
-2. Start `./ctrl` in one guest shell. Copy the PID and CHID by hand from its output into `./lungd PID CHID` in a second shell. This starts the 1 kHz simulated plant with default ventilator settings and an empty patient effort schedule.
-3. Run `cat /dev/lung` from another shell. Each open returns one snapshot with `p_aw_cmH2O`, `flow_Lps` and the current tick. Stop the controller and read again to observe the tick advancing with `backup=1`. Restart both processes for a fresh run.
-4. Run `./bg_rt_demo` separately for the existing 60 s wake-lateness benchmark. The plant snapshot counts skipped releases and invalid or missing commands separately.
-
-For the guest regression tests, also copy `test_boundary_parity`, `supervisor_worker` and the source script `tests/test_supervisor.sh` into the same guest directory. Run `./test_boundary_parity` and `sh test_supervisor.sh ./supervisor ./supervisor_worker`. The driver kills the first worker, waits for a stalled job on the second, and checks that the fourth returns a fresh result after the third exits with status 126 following READY.
+The supervisor regression above kills the first test worker, waits for a stalled job on the second, and checks that the fourth returns a fresh result after the third exits with status 126 following READY.
 
 Run `./supervisor ./aid /dev/lung` to supervise the detector and observe plant backup, or omit `/dev/lung` when running without `lungd`. The supervisor samples `/dev/lung` every 10 ms and logs `backup source=lungd observed_tick=<N>` once when it observes entry into timed backup. The recorded tick comes from that observation.
 
@@ -104,4 +111,4 @@ The supervisor passes the decimal generation as the worker's first argument. The
 
 The int8 detector (`qnx/aid/aid.c`, built when `colab/export/student_v1.h` exists) runs under `SCHED_SPORADIC` on CPU 0. By default, `aid` classifies one exported simulated breath every 100 ms. Set `BG_AID_PERIOD_MS` to change the period or `BG_AID_WINDOWS=FILE` to loop over windows from a regular file. Each window is 4,800 headerless bytes of native-endian float32, laid out channel-major as `[4][300]`. In order, the four channels are pressure (cmH2O), flow (L/s), volume (L), and phase.
 
-Copy `tests/test_aid.sh` to the guest. Run it with a 10 s timeout so a stalled event read or a missed shutdown signal fails the test. For example, where `timeout` is available, run `timeout 10 sh test_aid.sh ./supervisor ./aid`. CTest applies the same bound to `aid_supervised`.
+The staged `test_aid.sh` stalled during its standalone worker check in T-001. Use a 10 s timeout when retrying so the test fails on a stalled event read or a missed shutdown signal. Where `timeout` is available, run `timeout 10 sh test_aid.sh ./supervisor ./aid` from `/data`. Host CTest applies the same bound to `aid_supervised`. [T-001 measurements](../docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)

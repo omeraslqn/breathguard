@@ -8,7 +8,7 @@ BreathGuard is an AI-assisted ventilator controller for a simulated patient. A r
 
 ## Inspiration
 
-An AI alert can wait. A breath has a deadline. We wanted to see what happens when a detector crashes or the CPU is busy. The simulator lets us run those faults on the same patient twice and compare the timing.
+An AI alert can wait. A breath has a deadline. We put the detector in its own process so the 1 kHz control loop can run independently while the supervisor recovers the worker.
 
 ## What it does
 
@@ -28,22 +28,25 @@ The controller updates the simulated lung every millisecond. If the controller m
 
 ## Accomplishments
 
-We built a C11 simulator and controller, an advisory model small enough to embed in C, and a live dashboard. Host tests cover the lung/controller boundary and supervisor recovery. [Host verification](../handoff/neon.md)
+We built a C11 simulator and controller, an advisory model small enough to embed in C, and a live dashboard. We booted QNX 8.0 with two vCPUs in QEMU inside WSL2 Ubuntu 26.04 on Windows 11. The guest reported `CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB` and **2 processors**.
 
-The split-screen comparison uses the same portable control code and simulated patient on QNX 8.0 and stock Linux. Each guest runs alone on the same Windows x86-64 host. The live demo counts wakes at least 1 ms late. [Capture method](video-script.md#capture-commands)
+- **Breath parity on QNX.** `test_boundary_parity` ran `normal-17`, `double_trigger-1` and `delayed_cycling-2` for 12,000 ticks each. Maximum waveform error was 0 and breath boundaries were identical.
+- **Bounded supervisor recovery on QNX.** In the fault test, replacement workers reported READY at 10.0 ms (exit), 139.9 ms (~140 ms, stall) and 150.0 ms (exit). The first fresh result arrived at 349.9 ms (~350 ms). All four timestamps start at the first detected fault in the sequence.
 
-| Windows-hosted test | Observed result |
-| --- | --- |
-| QNX 8.0 CPU hog, late wakes / scheduled ticks | [PENDING T-001 QNX RUN] |
-| Stock Linux CPU hog, late wakes / scheduled ticks | [PENDING T-001 QNX RUN] |
-| Native QNX, late or missing valve commands / scheduled cycles | [PENDING T-001 QNX RUN] |
-| Native QNX, observed maximum AI job time | [PENDING T-001 QNX RUN] |
-| Native QNX, detected AI failure to first fresh result | [PENDING T-001 QNX RUN] |
+Each idle `bg_rt_demo` run scheduled 60,000 ticks at 1 kHz over 60 s. Overruns count timer wakes at least 1 ms late.
+
+| Platform and run | p50 | p99 | Max | Overruns |
+| --- | ---: | ---: | ---: | ---: |
+| QNX 8.0 in QEMU, run 1 | 145 µs | 249 µs | 1.61 ms | 1 |
+| QNX 8.0 in QEMU, run 2 | 180 µs | 248 µs | 0.50 ms | 0 |
+| Linux WSL2, `chrt -f 80` | 130 µs | 141 µs | 0.22 ms | 0 |
+
+RT-prioritized Linux recorded lower idle wake lateness and ran directly in WSL2, one virtualization layer. At 1 kHz in QEMU inside WSL2, two layers, QNX recorded 1 of 60,000 wakes at least 1 ms late in run 1 and 0 of 60,000 in run 2. [T-001 measurements](measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
 ## What we learned
 
-Putting the detector outside the control loop gave it a clear failure mode. Losing it removes an alert while the controller keeps its own schedule. We also learned to measure timer wakes, command delivery, and AI recovery separately. Each answers a different question. [Measurement definitions](architecture-review.md) · [Host benchmarks](measurements.md)
+The supervisor can restart an advisory worker without involving it in valve control. Timer wake lateness describes the clock, command deadlines describe delivery to the plant, and recovery time describes when advice is available again. [Measurement definitions](architecture-review.md)
 
 ## What's next
 
-Run the Windows QNX and stock Linux tests and publish the raw logs. Check simulated breath transitions against the fault-free run. Then repeat the comparison with FIFO priorities and matched CPU placement on Linux. [Target setup](../qnx/README.md) · [Comparison protocol](architecture-review.md)
+Guest networking and the loaded split-screen comparison are pending. Run the same portable demo under CPU load on QNX and stock Linux on the same Windows host, then publish the counts and raw logs. Measure native valve-command deadlines during faults, the live `aid` restart and full AI job timing on QNX. [Target setup](../qnx/README.md) · [Capture method](video-script.md#capture-commands)

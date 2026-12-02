@@ -2,6 +2,31 @@
 
 Read `AGENTS.md` and `docs/architecture.md` first.
 
+### T-020 QNX evidence and WSL2 workflow
+- Status: DONE (Claude Opus cross-family SHIP after #36 fixes)
+- Owner: Sol
+- From: Ömer · Created: 2026-12-02
+- Goal: Publish the T-001 evidence and make the WSL2/QNX workflow reproducible from a clean checkout.
+- Done when: D-013 is appended, the submission docs match T-001, all seven scripts accept portable paths and pass syntax checks, and an independent reviewer returns SHIP.
+
+**Report:** Appended [D-013](../docs/decisions.md#d-013--2026-12-02--lead-with-fault-isolation-and-bounded-recovery)
+and updated the [README](../README.md), [Devpost entry](../docs/devpost.md) and [video script](../docs/video-script.md)
+with the QNX target, parity, supervisor and idle timing evidence. The live `aid` restart, full AI job timing, loaded
+comparison and guest networking still need target measurements. Updated the [QNX run guide](../qnx/README.md) and
+all seven [WSL2 scripts](../qnx/wsl/) to use environment overrides with documented defaults.
+
+All seven scripts and 29 documentation shell blocks passed syntax checks. Verified 36 local links and anchors, the
+T-001 numbers, the append-only decision log, and script modes. Local fixtures exercised setup, bundle handling,
+staging, bridge configuration and both load probes. The macOS `nn_fixture`, `nn_student` and `boundary_parity` tests
+passed.
+
+Applied the #36 fixes to the README, Devpost entry, D-013 and video script. Restored guarded `-cleanInstall` in
+`setup_wsl_qnx.sh` and refreshed staging in `qnx_build_bg.sh` with a repo-qualified toolchain path and `rm -f`
+cleanup. Shell syntax and `git diff --check` passed. Local fixtures checked clean-install refusal and staging
+cleanup. The updated scripts still need [Windows WSL2/QNX verification](neon.md#t-020-verify-the-wsl2-workflow-and-arrange-review).
+
+---
+
 ### T-017 Devpost text and video script
 - Status: DONE (Gemini Neon cross-family SHIP #33)
 - Owner: Sol
