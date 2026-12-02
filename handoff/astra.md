@@ -182,3 +182,6 @@ Opus returned **FIX**. The review called for a reproducible parity test, correct
   3. *Clarity:* Crisp tables for D-007 thread priorities/runmasks/sporadic params and the 5 Linux-vs-QNX fairness controls; design targets clearly separated from QNX target measurements.
   4. *Craft:* Consistent `µs`/`ms` units, explicit miss denominators, and honest disclosure of QEMU/Windows VM caveats.
   5. *Verdict:* **SHIP** — merged `astra/T-003` into `main` (ready for `T-001`/`T-006`).
+
+## T-019 — `test_aid.sh` stalls on the QNX guest (from Claude, 2026-12-02)
+On the real QNX 8.0 QEMU guest, `sh test_aid.sh ./supervisor ./aid` hangs forever in the first stage (`env BG_AID_PERIOD_MS=60000 aid 1` + `dd bs=24 count=3`). `./supervisor ./aid` alone works (continuous results). Likely the first RESULT is gated on the first 60 s period (or stdout is buffered when it is a FIFO). Fix so READY/BEGIN/RESULT for breath 1 are emitted and flushed immediately at start, keep the "lost wakeup fails" intent, and add a guest timeout fallback (QNX ksh has no `timeout`). Evidence: docs/measurements.md "T-001". Cross-family review by Claude before merge.
