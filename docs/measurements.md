@@ -83,3 +83,18 @@ p50/p99 (µs) — Linux: idle RT 128/141, hogs RT 8/2,943, hogs default 59/2,840
 Under CPU contention, the Linux FIFO-80 run recorded 1,812 of 60,000 wakes at least 1 ms late (maximum 12.62 ms). The QNX FIFO-60 run recorded zero (maximum 0.28 ms), and the QNX default-priority control recorded 50,268.
 
 For a new guest run, start `sh /data/loadtest.sh` from a default-priority shell. It runs `./bg_rt_demo` directly for the RT cases. The demo applies `BG_LUNG_STEP` (FIFO 60, CPU 1, runmask `0x2`), locks process memory and prefaults the stack before arming the timer. With the same CPU hogs still running, the script uses `./bg_rt_demo --no-rt` to inherit the shell's scheduling and skip memory locking. The table predates this change. The Linux probe is `qnx/wsl/linux_loadtest.sh`.
+
+### T-021 guest verification (2026-12-02, same desktop)
+
+Built with `qcc -Werror` from `astra/T-021-rt-demo-role` merged onto `main` (`1dd7450`), then run as `sh /data/loadtest.sh` from a default-priority QNX shell. `bg_rt_demo` printed its own placement: `role=BG_LUNG_STEP policy=SCHED_FIFO priority=60 runmask=0x2` for the RT rows and `role=default` for `--no-rt`. Each row is 60,000 ticks at 1 kHz.
+
+| Scenario (QNX 8.0, QEMU in WSL2) | p50 / p99 (µs) | max | overruns |
+| --- | ---: | ---: | ---: |
+| Idle, RT | 170 / 216 | 0.38 ms | 0 |
+| **4 CPU hogs, RT** | **39 / 103** | **0.77 ms** | **0** |
+| 4 CPU hogs, `--no-rt` | 3,944 / 7,954 | 15.96 ms | 50,257 |
+| 2 hogs + disk I/O, RT | 39 / 95 | 0.24 ms | 0 |
+
+This matches the earlier `on -p 60f` table: zero overruns under CPU load once the demo places itself, and about 50k with the same load at default priority. The disk-I/O row improved from 3 to 0 overruns.
+
+The guest copy of `loadtest.sh` first failed in QNX `ksh` with `@: parameter not set` (`"$@"` with no arguments under `set -u`). Commit `55070b1` uses `${1+"$@"}`. The run above used the same script with `set -e` in place of `set -eu`.
