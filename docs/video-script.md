@@ -2,7 +2,7 @@
 
 **Every breath on time, even when the AI fails.**
 
-**Runtime 2:40.** Record at 1080p. Use voice and room tone only. No music. Keep both panels the same size, with the same axes and units. Leave the counters and fault marker visible through the comparison.
+**Runtime 2:40.** Record at 1080p. Use voice and room tone only. No music. Keep both live panels the same size, with the same axes and units. Keep the AI status and moving waveforms visible through the fault.
 
 ## Timeline and shot list
 
@@ -10,28 +10,30 @@
 | --- | --- | --- |
 | 0:00–0:05 | Open on a live pressure waveform. Show BreathGuard over it. | Every breath on time, even when the AI fails. |
 | 0:05–0:10 | Keep the waveform moving. Put the disclaimer on screen. | This is a simulation for research and demonstration. It is not a medical device. |
-| 0:10–0:23 | Cut to the live dashboard. Label the panels **QNX 8.0 · QEMU inside WSL2 · 2 virtualization layers** and **Stock Linux · WSL2 · 1 layer**. Click **CPU hog** once and leave both fault markers visible. | One click starts CPU load on both timer demos. QNX pins its one-kilohertz loop to CPU one and locks memory. The Linux loop and hogs run without pinning. |
-| 0:23–0:35 | Keep both live waveforms and counters visible. Label the reference run **CPU hog · wakes ≥1 ms late** with **QNX ~6 · Linux ~250**. Caption **QNX loop FIFO 60 · hogs prio 5 \| Linux loop + hogs default priority · 4 cores to QEMU**. | About six late wakes on QNX and two hundred fifty on Linux. In live testing, QNX timing worsened with fewer QEMU cores. We didn’t log those counts. |
-| 0:35–0:47 | Cut to **T-001 timer test · separate 60 s runs · 1 kHz**. Keep the virtualization labels. Under **CPU hogs · RT**, show QNX `on -p 60f` **0.28 ms max · 0 / 60,000 overruns · 4 hogs · ~2 busy host threads** and Linux `chrt -f 80` **12.62 ms max · 1,812 / 60,000 overruns · 12 hogs · 12 busy host threads**. | Linux's hogs kept all twelve host threads busy, allowing Hyper-V to preempt WSL2's virtual CPUs. QNX's hogs kept about two host threads busy. |
+| 0:10–0:23 | Cut to the live dashboard. Label the panels **QNX 8.0 · QEMU inside WSL2 · 2 virtualization layers** and **Stock Linux · WSL2 · 1 layer**. Show the waveforms and the AI status before the fault. | Both panels show the simulated patient's pressure, flow and volume. Watch the AI status and the traces when we interrupt inference. |
+| 0:23–0:35 | Click **Kill AI**. Show the waveforms and AI status through the return to `online`. If needed, replay the brief `restarting` moment in slow motion with a **Slow-motion replay** caption. Caption the fault **Simulated inference pause**. | The dashboard pauses inference. The AI status shows restarting, and the breathing waveforms keep moving. |
+| 0:35–0:47 | Cut to **T-001 timer test · separate 60 s runs · 1 kHz**. Keep the virtualization labels. Under **CPU hogs · RT**, show QNX `on -p 60f` **0.28 ms max · 0 / 60,000 overruns · 4 hogs · 2 guest vCPUs · ~2 busy host threads** and Linux `chrt -f 80` **12.62 ms max · 1,812 / 60,000 overruns · 12 hogs · 12 busy host threads**. | In a separate timer test, Linux's hogs kept all twelve host threads busy, allowing Hyper-V to preempt WSL2's virtual CPUs. QNX's hogs kept about two host threads busy. |
 | 0:47–1:04 | Show `lungd` → sample → `ctrl` → next command with a **1 ms** label. Cut to a QNX read from `/dev/lung` and highlight the tick and pressure. | The lung sets the pace. Each millisecond, it shares a sample. A QNX pulse wakes the controller to prepare the next valve command. |
 | 1:04–1:22 | Show the two cores and their QNX policies. Use the captured `pidin sched` output for the policy shot. | Runmasks give the control threads their own guest core. FIFO priorities order their work. The AI runs on the other core with a sporadic CPU budget. |
 | 1:22–1:30 | Cut to the native QNX fault take. Show the current `aid` PID and send `SIGKILL` to that worker. | The AI runs in its own process and can restart independently of the controller. Now we kill it. |
-| 1:30–1:42 | Highlight the fault, new PID and first fresh result. Cut to the guest regression log with **T-019 · `test_aid.sh` exit 0 · READY and first fresh result at 20.143 ms**. | The supervisor starts a new worker. In the QNX detector test, it was ready and returned a fresh result about twenty milliseconds after the detected exit. |
-| 1:42–1:56 | Show **T-021 · QNX 8.0 in QEMU/WSL2 · 60,000 ticks per run**. Label RT **`BG_LUNG_STEP` · FIFO 60 · CPU 1 · runmask `0x2`**. Under **Max wake lateness / overruns**, show two rows, **4 hogs RT 0.77 ms / 0** and **4 hogs `--no-rt` 15.96 ms / 50,257**. | The timer demo now sets its own priority and core. With four hogs it had zero overruns at FIFO sixty and over fifty thousand at default priority. |
+| 1:30–1:42 | Highlight the fault, new PID and first fresh result. Cut to **T-019 · `test_aid.sh` exit 0 · 20.1 ms to READY and fresh result**. | The supervisor starts a new worker. In the recorded QNX detector test, it was ready and returned a fresh result about twenty milliseconds after the detected exit. |
+| 1:42–1:56 | Show **T-021 · Same QNX guest · 60,000 ticks per run**. Label RT **`BG_LUNG_STEP` · FIFO 60 · CPU 1 · runmask `0x2`**. Under **Max wake lateness / overruns**, show **4 hogs RT 0.77 ms / 0** and **4 hogs `--no-rt` 15.96 ms / 50,257**. | With the same four hogs on QNX, the timer demo recorded zero overruns at FIFO sixty and over fifty thousand at default priority. |
 | 1:56–2:12 | Show **T4 teacher → int8 student → C**. Set **9,272 B** and **0.9108 macro-F1** beside the student. Caption **5,000 held-out synthetic windows**. | We trained a teacher on simulated breaths and distilled it into a small int8 model. It runs in C. |
 | 2:12–2:24 | Show the model parity result, then the QNX breath parity result. Caption **3 cases · 12,000 ticks each · zero waveform error · identical breath boundaries**. | The C model matched all thirty-two Python reference vectors. On QNX, the split loop matched the reference breath boundaries in all three cases. |
-| 2:24–2:32 | Show **T-001 idle · RT · 60 s at 1 kHz** with **Max wake lateness / overruns**. QNX `on -p 60f` shows **0.64 ms / 0**. Linux `chrt -f 80` shows **0.43 ms / 0**. Keep the virtualization labels visible. | At idle, Linux had lower wake lateness. Both runs completed without an overrun. |
+| 2:24–2:32 | Show the **Idle, RT** and **2 hogs + disk I/O, RT** rows of the T-001 table. Keep **Max wake lateness / overruns per 60,000** and the virtualization labels visible. Label disk writes **QNX `dd` default · Linux `dd oflag=direct`**. | At idle, Linux had lower wake lateness. The disk probes used different write modes. |
 | 2:32–2:40 | End card with BreathGuard, the repository link, and **Simulation only. It is not a medical device.** | Every breath on time, even when the AI fails. |
 
 ## Capture commands
 
-[T-001 load measurements](measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each) · [T-021 guest verification](measurements.md#t-021-guest-verification-2026-12-02-same-desktop)
+[T-001 timer comparison table](measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each) · [T-021 guest verification (`c89b098`)](measurements.md#t-021-guest-verification-2026-12-02-same-desktop)
 
-For the live split screen, run both demos on the same Windows x86-64 host with **4 guest vCPUs allocated to QEMU in WSL2**, as in the reference run. Match the source revision and seed, and record the run length, tick and hog counts for each side, processor counts, memory, acceleration and guest versions with the logs. [Live measurements](measurements.md#live-split-screen-dashboard)
+The `bg_live_demo` timing reference (`47870c1`, 2026-12-02 at 14:38) ran on the same desktop as the timer tests. QNX used FIFO 60 on guest CPU 1 with priority-5 hogs. Linux used `chrt -f 80` with `SCHED_OTHER` hogs. QEMU had four guest vCPUs and was pinned to four WSL2 CPUs. A stale second instance was stopped. QNX and Linux counted 8 and 0 wakes at least 1 ms late in 10 s at idle, then +12 and +26 over 30 s with CPU hogs (rolling p99 about 0.55–0.85 ms and 0.1 ms, respectively). The live timing gap largely disappeared with both loops at real-time priority. QNX's idle misses point to nested virtualization as a likely major source of noise. [Live measurements](measurements.md#live-split-screen-dashboard)
+
+Use that configuration for the split screen. Match the source revision and seed. Save the run length, tick and hog counts for each side, processor counts, memory, acceleration and guest versions with the logs. [Four-vCPU setup](../qnx/README.md#live-dashboard-setup)
 
 ### Build and stage
 
-In WSL2 Ubuntu, follow the target setup through the first image build, then stage the project from the repo root. [Target setup](../qnx/README.md)
+In WSL2 Ubuntu, follow the target setup through the first image build, then stage the project from the repo root. The live fault take needs `colab/export/student_v1.h` and the default `BG_LIVE_USE_STUDENT=ON` on both builds. [Target setup](../qnx/README.md)
 
 ```bash
 qemu-system-x86_64 --version
@@ -40,7 +42,7 @@ git rev-parse HEAD
 bash qnx/wsl/qnx_build_bg.sh
 ```
 
-The image stages the binaries under `/data`. In the guest console, record `pidin info`. T-001 reported `CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB` and two processors. Run the parity checks below. [QNX run guide](../qnx/README.md#t-011-plant-and-supervisor)
+The image stages the binaries under `/data`. Boot the staged image with the four-vCPU configuration for the live take. In the guest console, record `pidin info`, confirm four processors, and run the parity checks below. [Four-vCPU setup](../qnx/README.md#live-dashboard-setup)
 
 ```sh
 cd /data
@@ -98,14 +100,16 @@ Start the QNX demo from `/data`.
   --fault-bind 0.0.0.0 --fault-port 5006 --seed 17 2>qnx-video.log
 ```
 
-Start the Linux demo from its repo root and leave both running.
+Start the Linux demo at FIFO 80 from its repo root and leave both running. Use `47870c1` or a later build that retains the Linux hog scheduling change.
 
 ```sh
-./build-linux/bg_live_demo --src linux --host "$recorder_ip" --port 5005 \
+sudo chrt -f 80 ./build-linux/bg_live_demo --src linux --host "$recorder_ip" --port 5005 \
   --fault-bind 0.0.0.0 --fault-port 5007 --seed 17 2>linux-video.log
 ```
 
-Start recording once both panes are live. Click **CPU hog** once and verify that both panes show the fault marker. Keep the counters and any telemetry gaps visible. Click **Reset faults** and stop both demos with Ctrl+C. Save both logs with their final `deadline_misses` values. If the new take differs from the reference run, keep its actual on-screen counts and label **~6 / ~250** as the earlier run.
+Wait for both AI statuses to read `online`, then record and click **Kill AI** once. Check that `restarting` is visible during the roughly 0.4 s inference pause and that the waveforms continue through the return to `online`. Keep the captured counters and any telemetry gaps visible. Stop both demos with Ctrl+C and save their logs. [Fault implementation](../core/src/bg_live_demo.c#L480)
+
+To repeat the timing measurement, use a separate live run. Record the counter changes for 10 s at idle, then click **CPU hog** and record the changes and rolling p99 values for 30 s after the fault appears. Click **Reset faults** before stopping both demos.
 
 ### B. Headless telemetry and plot
 
@@ -135,7 +139,7 @@ When the collector prints `Listening`, start the matching guest command below. K
 
 ```sh
 # Linux guest, repo root
-./build-linux/bg_live_demo --src linux --host "$recorder_ip" --port 5005 \
+sudo chrt -f 80 ./build-linux/bg_live_demo --src linux --host "$recorder_ip" --port 5005 \
   --fault-bind 0.0.0.0 --fault-port 5007 --seed 17 --duration 20 2>linux-headless.log
 ```
 
@@ -157,6 +161,8 @@ cd /data
 sh test_aid.sh ./supervisor ./aid
 printf 'test_aid.sh exit %s\n' "$?"
 ```
+
+The separate `test_supervisor.sh` fault sequence reached READY at 10.0, 139.9 and 150.0 ms and a fresh result at 349.9 ms, all from the first detected fault. [T-001 guest results](measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
 For the live `aid` shot, stop `bg_live_demo` and start the controller from `/data` in a guest shell.
 
@@ -195,8 +201,10 @@ kill -TERM "$supervisor_pid"
 wait "$supervisor_pid"
 ```
 
-If the native take shows a recovery time, use that take's `fault_to_fresh_ms`, measured from the detected failure. The snapshots show the plant around the fault. Native `lungd` + `ctrl` per-cycle valve-command timing and standalone QNX `aid` inference and full worker-job timing remain unmeasured. The dashboard's **Kill AI** button simulates an inference pause. [Native run guide](../qnx/README.md#t-011-plant-and-supervisor)
+If the native take shows a recovery time, use that take's `fault_to_fresh_ms`, measured from the detected failure. The snapshots show the plant around the fault. Native `lungd` + `ctrl` per-cycle valve-command timing and standalone QNX `aid` inference and full worker-job timing remain unmeasured. [Native run guide](../qnx/README.md#t-011-plant-and-supervisor)
 
 ## Before export
 
-On the T-001 load slate, keep both overrun counts and denominators, the scheduler and virtualization labels, the hog and busy host thread counts, and the separate-runs caption visible. Label the 20.143 ms recovery as the T-019 detector regression. [Measurement protocol](architecture-review.md) · [Benchmarks](measurements.md)
+On the T-001 slates, keep the overrun counts and denominators, scheduler and virtualization labels, differing CPU loads and disk write modes, and separate-runs caption visible. The matched-load Linux CPU-only rerun is pending. [D-014](decisions.md#d-014--2026-12-02--present-the-loaded-timing-result-with-its-test-conditions)
+
+The T-021 slate shows the two four-hog runs. The separate two-hog disk I/O run at FIFO 60 recorded 0 / 60,000 overruns and 0.24 ms maximum wake lateness. Label the 20.1 ms recovery as the T-019 detector regression. [Benchmarks](measurements.md)

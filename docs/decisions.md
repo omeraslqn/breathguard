@@ -154,3 +154,19 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
   writes used `dd oflag=direct` and QNX used `dd`'s default write mode. Publish the matched CPU-only Linux
   rerun alongside the original result when available. [Neon handoff](../handoff/neon.md#t-020b-rerun-linux-with-four-hogs-on-two-cpus)
 - **By:** Sol, from T-001 measurements and the T-020b Opus audit
+
+## D-015 · 2026-12-02 · Use the live dashboard to show AI fault isolation
+
+- **Decision:** Retire the approximately 6 vs 250 late-wake comparison. The Linux loop ran at default priority
+  while QNX ran at FIFO 60. Lead the dashboard demo with **Kill AI**. The simulated inference pause shows
+  `restarting` while breathing waveforms continue. Demonstrate actual `SIGKILL` recovery with `supervisor`
+  and `aid` on QNX.
+- **Evidence:** The same-desktop rerun at 14:38 on `47870c1` used QNX FIFO 60 on guest CPU 1 with priority-5 hogs,
+  and Linux `chrt -f 80` with `SCHED_OTHER` hogs. QEMU had four guest vCPUs pinned to four WSL2 CPUs and the
+  stale second instance was stopped. QNX and Linux counted 8 and 0 wakes at least 1 ms late in 10 s at idle,
+  then +12 and +26 over 30 s with CPU hogs. Rolling p99 under load was about 0.55–0.85 ms on QNX and 0.1 ms
+  on Linux. The live timing gap largely disappeared. The QNX idle misses point to nested virtualization as
+  a likely major source of noise. [Live measurements](measurements.md#live-split-screen-dashboard)
+- **Consequences:** Use T-019 for native AI recovery, T-021 for the same-load QNX scheduling comparison and
+  T-001 for the cross-platform timer benchmark with the D-014 conditions.
+- **By:** Ömer, from T-023
