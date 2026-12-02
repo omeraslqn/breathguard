@@ -316,6 +316,7 @@ class BridgeServer:
         cmd_host: str,
         cmd_port: int,
         streams: list[ReplayStream] | None = None,
+        extra_cmd_targets: list[tuple[str, int]] | None = None,
     ) -> None:
         self.udp_host = udp_host
         self.udp_port = udp_port
@@ -323,6 +324,7 @@ class BridgeServer:
         self.ws_port = ws_port
         self.cmd_host = cmd_host
         self.cmd_port = cmd_port
+        self.cmd_targets = [(cmd_host, cmd_port), *(extra_cmd_targets or [])]
         self.streams = streams or []
         self.clients: set[Any] = set()
         self.cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -330,7 +332,11 @@ class BridgeServer:
 
     def send_command_udp(self, payload: dict[str, Any]) -> None:
         line = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
-        self.cmd_sock.sendto(line, (self.cmd_host, self.cmd_port))
+        for target in self.cmd_targets:
+            try:
+                self.cmd_sock.sendto(line, target)
+            except OSError as exc:  # one unreachable target must not block the others
+                print(f"[bridge] command to {target[0]}:{target[1]} failed: {exc}", flush=True)
 
     async def broadcast(self, message: str) -> None:
         if not self.clients:
@@ -405,11 +411,18 @@ class BridgeServer:
 
         async with websockets.serve(self._ws_handler, self.ws_host, self.ws_port):
             mode = "replay" if self.streams else f"udp:{self.udp_port}"
-            print(f"[bridge] mode={mode} ws=ws://{self.ws_host}:{self.ws_port} cmd_udp={self.cmd_host}:{self.cmd_port}", flush=True)
+            print(f"[bridge] mode={mode} ws=ws://{self.ws_host}:{self.ws_port} cmd_udp={','.join(f'{h}:{p}' for h, p in self.cmd_targets)}", flush=True)
             if self.streams:
                 await self._replay_loop()
             else:
                 await self._udp_loop()
+
+
+def parse_target(text: str) -> tuple[str, int]:
+    host, sep, port = text.rpartition(":")
+    if not sep or not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise SystemExit(f"--cmd-also expects HOST:PORT, got {text!r}")
+    return host, int(port)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -420,6 +433,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ws-port", type=int, default=8765)
     p.add_argument("--cmd-host", default="127.0.0.1")
     p.add_argument("--cmd-port", type=int, default=5006)
+    p.add_argument("--cmd-also", action="append", default=[], metavar="HOST:PORT",
+                   help="Also send fault commands here (repeatable), e.g. the Linux run on 127.0.0.1:5007")
     p.add_argument("--replay", type=Path, help="Single bg_sim_cli CSV used for both QNX and Linux replay")
     return p
 
@@ -441,6 +456,7 @@ def main() -> None:
         cmd_host=args.cmd_host,
         cmd_port=args.cmd_port,
         streams=streams,
+        extra_cmd_targets=[parse_target(t) for t in args.cmd_also],
     )
     try:
         asyncio.run(server.run())
