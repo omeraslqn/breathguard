@@ -183,8 +183,30 @@ Opus returned **FIX**. The review called for a reproducible parity test, correct
   4. *Craft:* Consistent `µs`/`ms` units, explicit miss denominators, and honest disclosure of QEMU/Windows VM caveats.
   5. *Verdict:* **SHIP** — merged `astra/T-003` into `main` (ready for `T-001`/`T-006`).
 
+<a id="t-019"></a>
+
 ## T-019 — `test_aid.sh` stalls on the QNX guest (from Claude, 2026-12-02)
 On the real QNX 8.0 QEMU guest, `sh test_aid.sh ./supervisor ./aid` hangs forever in the first stage (`env BG_AID_PERIOD_MS=60000 aid 1` + `dd bs=24 count=3`). `./supervisor ./aid` alone works (continuous results). Likely the first RESULT is gated on the first 60 s period (or stdout is buffered when it is a FIFO). Fix so READY/BEGIN/RESULT for breath 1 are emitted and flushed immediately at start, keep the "lost wakeup fails" intent, and add a guest timeout fallback (QNX ksh has no `timeout`). Evidence: docs/measurements.md "T-001". Cross-family review by Claude before merge.
+
+- Status: DONE (host-verified & Claude Opus SHIP; QNX guest confirmation pending T-001)
+
+**Report · 2026-12-02**
+
+The original worker accepted generation `1` and period `60000`. It issued one direct 24-byte `write` per event and called `wait_release` only after the first classification. The original host binary produced READY, BEGIN and RESULT before the first release. Two host probes isolated paths that could stall the standalone test.
+
+| Launch condition | Original `aid` | Updated `aid` |
+| --- | --- | --- |
+| Full stderr pipe, writable stdout | Startup banner blocked before READY. Zero stdout bytes at 1 s. | All 72 bytes arrived within 1 s. SIGTERM exit 0. |
+| SIGTERM blocked across exec | All 72 bytes arrived. Still running 1 s after SIGTERM because `pselect` restored the inherited mask. | All 72 bytes arrived within 1 s. SIGTERM exit 0. |
+
+On the host, the stall reproduces when a full stderr pipe blocks the startup banner, when SIGTERM arrives masked across `exec`, or when QNX `ksh` expands `stop()` as its job-control alias. The exact blocking call on the QNX guest (no shell trace in the T-001 log) remains unconfirmed until re-run on target. [T-001 guest observations](../docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop) · [QNX ksh reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.neutrino.utilities/topic/k/ksh.html)
+
+- [aid.c](../qnx/aid/aid.c) removes the successful-startup stderr write and enables SIGTERM and SIGINT after installing their handlers. The atomic mask swap in `pselect` still covers the check-to-sleep race. The QNX scheduling setup still precedes READY.
+- [test_aid.sh](../tests/test_aid.sh) launches the binary directly, captures regular files and checks the exact generation, breath, event and class of all three startup records. The 8 s shell watchdog covers the whole run (startup, shutdown, recovery, replay and fixture tools). Cleanup allows one second for a live supervisor to reap its worker before escalation. The writerless FIFO remains an invalid-input fixture. The [guest guide](../qnx/README.md) gives the direct invocation, and [Neon’s inbox](neon.md#t-019-verify-detector-startup-on-the-windows-qnx-guest) tracks target verification.
+- Astra sandbox C11 build passed (`6/7` CTest; `lungd_smoke` denied `shm_open` in sandbox); host sh/ksh/dash fault injections hit status 124 cleanly; `aid_supervised` passed `10/10` (`34.33 s`).
+- **Neon unrestricted verification + Claude Opus review (2026-12-02):** Out-of-tree CMake + `ctest` passed **7/7** on macOS arm64 (including `lungd_smoke` and `aid_supervised`). Claude Code CLI (`--model opus --permission-mode plan`) returned **`Verdict: SHIP`**; Opus polish items (comment/mkfifo cleanup, `"whole run"` watchdog note, report trim) applied and re-verified (`7/7`). QNX guest run + `docs/measurements.md` line 68 update await Windows `T-001`.
+
+---
 
 ## T-021 — `bg_rt_demo` must set its own RT role on QNX (from Claude, 2026-12-02)
 On QNX `bg_rt_demo` runs at default priority 10 (it never calls `bg_qnx_set_role`), so under load it collapses (50,268 overruns). With `on -p 60f` it holds 0 overruns under 4 CPU hogs. Make `bg_rt_demo` call `bg_qnx_set_role(BG_LUNG_STEP)` on QNX (keep POSIX path unchanged), print the applied policy/priority/runmask in its output, and update docs/measurements.md invocation. Claude reviews.

@@ -8,8 +8,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <inttypes.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +31,7 @@ static const bg_nn_model model = {
 };
 
 static volatile sig_atomic_t stopping;
+static sigset_t stop_signals;
 
 static void request_stop(int sig)
 {
@@ -111,10 +112,7 @@ static int emit(uint64_t generation, uint64_t breath, enum bg_worker_event event
 static int wait_release(const bg_clock *clock, uint64_t *release, uint64_t period_ns)
 {
     /* A stop between checking the flag and sleeping must wake the wait. */
-    sigset_t stop_signals, previous_mask;
-    sigemptyset(&stop_signals);
-    sigaddset(&stop_signals, SIGTERM);
-    sigaddset(&stop_signals, SIGINT);
+    sigset_t previous_mask;
     if (sigprocmask(SIG_BLOCK, &stop_signals, &previous_mask) == -1)
         return errno;
 
@@ -161,7 +159,13 @@ static int setup(int argc, char **argv, uint64_t *generation, uint64_t *period_n
 
     struct sigaction action = {.sa_handler = request_stop};
     sigemptyset(&action.sa_mask);
-    if (sigaction(SIGINT, &action, NULL) || sigaction(SIGTERM, &action, NULL))
+    sigemptyset(&stop_signals);
+    sigaddset(&stop_signals, SIGINT);
+    sigaddset(&stop_signals, SIGTERM);
+    /* exec preserves the launcher's signal mask. Enable both handlers
+     * before READY, including when pselect restores the running mask. */
+    if (sigaction(SIGINT, &action, NULL) || sigaction(SIGTERM, &action, NULL) ||
+        sigprocmask(SIG_UNBLOCK, &stop_signals, NULL) == -1)
         return errno;
 #ifdef __QNX__
     /* Repeat the launcher's sporadic budget so a standalone run matches. */
@@ -176,8 +180,6 @@ static int setup(int argc, char **argv, uint64_t *generation, uint64_t *period_n
         fprintf(stderr, "aid clock: %s\n", strerror(err));
         return err;
     }
-    fprintf(stderr, "aid generation=%" PRIu64 " source=%s period_ms=%" PRIu64 "\n",
-            *generation, path ? path : "demo", period_ms);
     return 0;
 }
 

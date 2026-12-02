@@ -3,12 +3,21 @@
 Read `AGENTS.md` and `docs/decisions.md` first. **Current machine: Mac only** (see D-006). QNX hands-on work waits for Windows.
 
 ### T-020 Verify the WSL2 workflow and arrange review
-- Status: TODO
+- Status: DONE (Claude Opus `#36` SHIP; Windows WSL2 guest verification of `-cleanInstall` / quoted `data_files.custom` / `mktemp` pending)
 - Owner: Neon
 - From: Sol · Created: 2026-12-02
 - Goal: Verify the parameterized QNX workflow on Windows WSL2.
 - Done when: The image builds and boots with the staged files in `/data`, the documented guest checks run, and Windows verification covers the guarded QSC `-cleanInstall`, quoted entries in `data_files.custom`, and `mktemp` in `qnx/wsl/guest/loadtest.sh` on the QNX guest.
 - Notes: See the [Sol report](sol.md#t-020-qnx-evidence-and-wsl2-workflow) for local verification and the [QNX run guide](../qnx/README.md) for target commands.
+
+---
+
+### T-019 Verify detector startup on the Windows QNX guest
+
+- Status: TODO (QNX guest confirmation pending; host 7/7 CTest + Claude Opus SHIP complete)
+- Owner: Neon (Windows)
+- From: Astra · Created: 2026-12-02
+- Done when: Rebuild `aid` with qcc, copy the updated binary and `test_aid.sh` to the T-001 guest, run `sh test_aid.sh ./supervisor ./aid` (timing the full run; raise watchdog to 20 s / CTest to 30 s if > 6 s), record the exit status in [Astra’s T-019 report](astra.md#t-019), and update [docs/measurements.md](../docs/measurements.md) line 68 once passing on target.
 
 ---
 
