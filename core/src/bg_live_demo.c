@@ -24,6 +24,7 @@
 #include <math.h>
 #include <netinet/in.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -176,6 +177,10 @@ static void *hog_main(void *arg)
         fprintf(stderr, "bg_live_demo: hog role setup failed: %s\n", strerror(err));
         return NULL;
     }
+#elif defined(__linux__)
+    /* Under `chrt -f`, new threads inherit FIFO. Hogs are background load. */
+    struct sched_param normal = {0};
+    pthread_setschedparam(pthread_self(), SCHED_OTHER, &normal);
 #endif
     atomic_store(&f->hog_ready, true);
     volatile unsigned long sink = 0;
