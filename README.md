@@ -13,7 +13,6 @@ independently of the detector, and a timed backup rhythm takes over if a valve c
 *Illustrative dashboard replay using simulated Linux timing (not measured benchmark data). [15 s UI interaction clip](docs/dashboard-demo.mp4)*
 
 Status: in development for the [QNX Global Hackathon](https://qnx.devpost.com/), Robotics & Medical category.
-Numbers below are measured, and cells that still need a measurement say so.
 
 ## Architecture
 
@@ -53,15 +52,28 @@ flowchart LR
 
 ### QNX 8.0 target evidence
 
-On Windows 11 x86-64, QNX ran in QEMU inside WSL2 Ubuntu 26.04 (two virtualization layers). Linux ran directly
-in WSL2 (one layer). The QNX build used SDP 8.0 Build 141. Guest `pidin info` reported
-`CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB` and **2 processors**.
+On Windows 11 x86-64, QNX ran in QEMU inside WSL2 Ubuntu 26.04 (two virtualization layers). Stock Linux ran
+directly in WSL2 (one layer). The QNX build used SDP 8.0 Build 141. For the T-001 timer benchmark, guest
+`pidin info` reported `CPU:X86_64 Release:8.0.0 FreeMem:870MB/1023MB` and **2 processors**.
 
+- **Detector recovery.** On the QNX 8.0 guest, `test_aid.sh` exited 0 after the fix in `03f31c1`. After an
+  `aid` exit fault, the supervisor logged `fault_to_ready_ms=20.143` and `fault_to_fresh_ms=20.143`.
+  [T-019 guest verification](docs/measurements.md#t-019-guest-verification-2026-12-02-same-desktop)
+- **Supervisor fault test.** In a separate exit and stall sequence with a test worker, replacement workers
+  reported READY at 10.0, 139.9 and 150.0 ms. The first fresh result arrived at 349.9 ms. All four times start
+  at the first detected fault. [T-001 guest results](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 - **Breath parity.** `test_boundary_parity` ran `normal-17`, `double_trigger-1` and `delayed_cycling-2` for
   12,000 ticks each. Maximum waveform error was 0 and breath boundaries were identical.
-- **Supervisor recovery.** In the fault test, replacement workers reported READY at 10.0 ms (exit),
-  139.9 ms (~140 ms, stall) and 150.0 ms (exit). The first fresh result arrived at 349.9 ms (~350 ms).
-  All four timestamps start at the first detected fault in the sequence.
+
+Native `lungd` + `ctrl` per-cycle valve-command timing remains unmeasured.
+
+### Live split-screen dashboard
+
+One dashboard click via `--cmd-also` started CPU hogs on both `bg_live_demo` instances, which showed
+**approximately 6 timer wakes at least 1 ms late on QNX and approximately 250 on stock Linux** with **4 guest vCPUs
+allocated to QEMU in WSL2** (fewer vCPUs worsened QNX timing during live testing, with no counts logged).
+QNX pinned its memory-locked 1 kHz loop at FIFO 60 to CPU 1 and its priority-5 hogs to CPU 0, while the
+Linux loop and hogs ran at default priority without pinning. [Live measurements](docs/measurements.md#live-split-screen-dashboard)
 
 ### T-001 load comparison
 
@@ -80,12 +92,22 @@ write mode.
 
 Linux had lower raw wake lateness at idle, consistent with the earlier idle runs. [Earlier idle measurements](docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
-With CPU hogs at RT priority, Linux wake lateness was 8 µs at p50 and 2,943 µs at p99. QNX measured 36 µs at p50
-and 102 µs at p99. QNX's zero overruns in that CPU-only run depended on FIFO priority 60. At default priority,
-QNX recorded 50,268 overruns under the same load. T-001 applied FIFO 60 externally with `on -p 60f`.
-T-021 (pending) will move that setup into `bg_rt_demo` with `bg_qnx_set_role(BG_LUNG_STEP)`. [T-001 load measurements](docs/measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
+Under CPU load, Linux recorded 1,812 overruns at FIFO 80, with 8 µs p50 and 2,943 µs p99 wake lateness.
+QNX recorded 36 µs at p50 and 102 µs at p99. Under the same QNX CPU load, FIFO 60 held 1 kHz with zero
+overruns and default priority recorded 50,268. [T-001 load measurements](docs/measurements.md#t-001-load-comparison-same-desktop-60-s--1-khz-bg_rt_demo-each)
 
-The native `lungd` + `ctrl` valve-command deadline table, live `aid` recovery timing and guest networking are pending.
+### T-021 QNX self-placement
+
+In the QNX 8.0 guest verification (`c89b098`), `bg_rt_demo` applied `BG_LUNG_STEP` itself (FIFO 60, CPU 1,
+runmask `0x2`). Each run scheduled 60,000 ticks at 1 kHz. The `--no-rt` run inherited default priority and
+kept the same four hogs running. [T-021 guest verification](docs/measurements.md#t-021-guest-verification-2026-12-02-same-desktop)
+
+| Scenario | p50 / p99 wake lateness | Max wake lateness | Overruns |
+| --- | ---: | ---: | ---: |
+| Idle, RT | 170 / 216 µs | 0.38 ms | 0 |
+| 4 CPU hogs, RT | 39 / 103 µs | 0.77 ms | 0 |
+| 4 CPU hogs, `--no-rt` | 3,944 / 7,954 µs | 15.96 ms | 50,257 |
+| 2 hogs + disk I/O, RT | 39 / 95 µs | 0.24 ms | 0 |
 
 ### Distilled int8 student model
 
@@ -117,26 +139,30 @@ no real-time priority (classification only, excluding input quantization). See
 | macOS 27.2.1, arm64 (verify) | Apple Clang 21.0.0, `-O2 -Wpedantic` | 24,917 ns | 145,833 ns |
 | Ubuntu 24.04, x86_64 (Colab CPU VM) | GCC 13.3.0, `-O2 -Wpedantic` | 442,482 ns | 2,766,502 ns |
 
-The x86_64 VM maximum exceeded the 1 ms inference target. Full AI job timing on QNX is pending. The detector
-runs outside the valve control path.
+The x86_64 VM maximum exceeded the 1 ms inference target. Standalone QNX `aid` inference latency and full worker-job
+timing remain unmeasured. The detector runs outside the valve control path.
 
 ### Capture and compare live timing (`bg_live_demo`)
 
-This capture requires a reachable QNX guest. End-to-end guest networking was pending in T-001.
+For a live split screen, run both demos and point their telemetry at UDP port 5005 on the recorder. Set `qnx_ip`
+and `linux_ip` to the reachable addresses of the demos. The bridge sends each fault command to both endpoints.
+The dashboard's **Kill AI** action simulates an inference pause. Use the native supervisor procedure to capture
+an `aid` process kill. [Recording procedure](docs/video-script.md#capture-commands)
 
-`bg_live_demo` streams live Telemetry v1 packets and counts **timer wake-ups ≥ 1 ms late** on its 1 kHz loop (and its
-dashboard `kill_ai` command simulates an in-process inference pause, `ai_paused_sim`; real worker `SIGKILL` recovery
-uses `supervisor` + `aid` in [qnx/README.md](qnx/README.md)). Start the collector on the recording host, then start
-`bg_live_demo` on QNX with `--src qnx --host <recorder-ip> --port 5005 --fault-bind 0.0.0.0`. Keep the demo running
-until the collector exits so it can receive the final `clear` command. Repeat on stock Linux with `--src linux --fault-bind 0.0.0.0`,
-using the same seed, run length and fault schedule. Set `qnx_ip` and `linux_ip` on the recording
-host to the respective demo hosts' IPv4 addresses.
+```sh
+uv run --with-requirements dashboard/requirements.txt python dashboard/bridge.py \
+  --udp-port 5005 --cmd-host "$qnx_ip" --cmd-port 5006 --cmd-also "$linux_ip:5007"
+```
+
+For headless plots, stop the dashboard bridge and run the collector and demos one at a time with the same seed,
+run length and fault schedule. Start each collector before its demo and keep the demo running until it receives
+the final `clear` command. [Headless capture commands](docs/video-script.md#b-headless-telemetry-and-plot)
 
 ```sh
 uv run python scripts/capture_telemetry.py --duration 15 --out qnx.jsonl --summary qnx.json \
   --fault cpu_hog --fault-host "$qnx_ip" --fault-port 5006 --fault-at 5
 uv run python scripts/capture_telemetry.py --duration 15 --out linux.jsonl --summary linux.json \
-  --fault cpu_hog --fault-host "$linux_ip" --fault-port 5006 --fault-at 5
+  --fault cpu_hog --fault-host "$linux_ip" --fault-port 5007 --fault-at 5
 uv run --with matplotlib python scripts/plot_comparison.py --qnx qnx.jsonl --linux linux.jsonl \
   --out comparison.png
 ```
@@ -180,7 +206,8 @@ cmake -S . -B build-qnx -DCMAKE_TOOLCHAIN_FILE=qnx/cmake/qnx-x86_64.cmake
 cmake --build build-qnx
 ```
 
-Follow the QNX run guide to set up WSL2 and stage the binaries in a two-vCPU guest without networking. [QNX run guide](qnx/README.md)
+Follow the QNX run guide to set up WSL2 and stage the binaries. Check telemetry and command reachability before
+recording the live split screen. [QNX run guide](qnx/README.md) · [Live capture commands](docs/video-script.md#a-split-screen-dashboard-take)
 
 ## Repository map
 
