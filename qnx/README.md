@@ -2,7 +2,7 @@
 
 The measured setup used Windows 11 x86-64, WSL2 Ubuntu 26.04 with KVM available, and QNX SDP 8.0 Build 141
 installed inside WSL2. The T-001 and T-021 benchmarks used a two-vCPU, 1 GB QNX 8.0 guest in QEMU inside WSL2.
-Linux ran directly in WSL2. The live dashboard rerun used four guest vCPUs.
+Linux ran directly in WSL2. The live dashboard rerun used the same guest, with QEMU's host threads pinned to four WSL2 CPUs.
 [T-001 measurements](../docs/measurements.md#t-001--first-qnx-80-target-runs-2026-12-02-windows-desktop)
 
 Keep SDP binaries, headers, images and licenses outside the repository.
@@ -96,10 +96,12 @@ After staging the binaries, stop the guest and any stale second QEMU instance. R
 in WSL2 to prepare the libvirt bridge. Use `LIBVIRT_NETWORK` to override the default network and
 `QEMU_BRIDGE_HELPER`, `QEMU_BRIDGE_CONFIG` or `QEMU_BRIDGE_COMPAT_CONFIG` to override QEMU's host paths.
 
-Launch the staged image with `-smp 4` in the QEMU command for four guest vCPUs and attach the guest NIC to
-the libvirt bridge. To pin QEMU, prefix the launch with `taskset -c "$cpu_list"`, where `cpu_list` contains
-four available WSL2 CPU IDs. Verify four processors with `pidin info` and check `ifconfig vtnet0` in the guest.
-[QNX QEMU launch options](https://qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/qsti_qemu/additional_specs.html)
+Boot the staged two-vCPU image and run `dhcpcd -b vtnet0` in the guest if it has no address. Start
+`bash qnx/wsl/live_demo.sh` in one WSL2 tab. It finds the guest's newest DHCP lease, starts the bridge with
+`--cmd-also`, the Vite panel and the Linux loop under `sudo chrt -f 80`. Start `bg_live_demo --src qnx` in the
+guest, then run `bash qnx/wsl/pin_cores.sh` in another tab. It pins QEMU's threads to the last four WSL2 CPUs
+and moves the demo processes off them. With QEMU confined to two CPUs, QNX missed many more deadlines under the
+CPU-hog fault (observed, not logged). Check `pidin info` reports two processors and that only one QEMU runs.
 
 Use `47870c1` or a later build that retains the Linux hog scheduling change. Start Linux with `sudo chrt -f 80`
 so both live loops run at real-time priority. Verify telemetry reaches the recorder and that the bridge can

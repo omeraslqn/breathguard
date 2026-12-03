@@ -125,9 +125,9 @@ during that interval. The dashboard reports rolling p99 over up to 10 seconds of
 | CPU hog, 30 s | +12 | +26 | ≈0.55–0.85 ms | ≈0.1 ms |
 
 QNX pinned its memory-locked loop to guest CPU 1 at FIFO 60 and its priority-5 hogs to guest CPU 0.
-QEMU had four guest vCPUs, was pinned to four WSL2 CPUs, and ran inside WSL2. The stale second QEMU instance
+QEMU ran the same two-vCPU guest inside WSL2, with its host threads pinned to four WSL2 CPUs (`qnx/wsl/pin_cores.sh`). The stale second QEMU instance
 was stopped. Stock Linux ran directly in WSL2 with `chrt -f 80`, and the hog threads dropped to `SCHED_OTHER`.
-The T-001 and T-021 timer benchmarks used a two-vCPU QNX guest. Total run length, tick counts, the guest
+The T-001 and T-021 timer benchmarks used the same two-vCPU guest without host pinning. Total run length, tick counts, the guest
 `pidin info` output, WSL2 processor count, per-side hog counts and raw log filenames were not recorded.
 [Loop setup](../core/src/bg_live_demo.c#L119) · [Hog setup](../core/src/bg_live_demo.c#L171) · [QNX role priorities and placement](../core/src/platform_qnx.c#L172)
 

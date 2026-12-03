@@ -16,11 +16,11 @@
 
 07 · 0:23–0:35 — The AI status shows restarting while the breathing waveforms keep moving.
 
-08 · 0:35–0:47 — In a separate timer test, Linux hogs kept all twelve host threads busy.
+08 · 0:35–0:47 — In a separate timer test, we loaded every CPU.
 
-09 · 0:35–0:47 — Hyper-V could preempt WSL two's virtual CPUs.
+09 · 0:35–0:47 — Linux missed about eighteen hundred deadlines in one minute; QNX missed none.
 
-10 · 0:35–0:47 — QNX hogs kept about two host threads busy.
+10 · 0:35–0:47 — The loads differed in size, so the full conditions are in the README.
 
 11 · 0:47–1:04 — The lung shares a new sample every millisecond.
 
@@ -60,8 +60,8 @@
 
 29 · 2:12–2:24 — On QNX, the split loop matched the reference breath boundaries in all three cases.
 
-30 · 2:24–2:32 — At idle, Linux had lower wake lateness.
+30 · 2:24–2:32 — At idle, Linux woke up faster, and we report that too.
 
-31 · 2:24–2:32 — QNX and Linux disk tests used different write modes.
+31 · 2:24–2:32 — On QNX, the AI can fail and every breath still arrives on time.
 
 32 · 2:32–2:40 — Every breath on time, even when the AI fails.

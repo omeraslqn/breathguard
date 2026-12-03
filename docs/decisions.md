@@ -170,3 +170,9 @@ Do not edit past entries. To reverse a decision, add a new one that supersedes i
 - **Consequences:** Use T-019 for native AI recovery, T-021 for the same-load QNX scheduling comparison and
   T-001 for the cross-platform timer benchmark with the D-014 conditions.
 - **By:** Ömer, from T-023
+
+## D-016 · 2026-12-03 · Correct the live-rerun guest size
+- **Decision:** The D-015 evidence line says QEMU had four guest vCPUs. The guest had two, as in T-001 and
+  T-021. Only QEMU's host threads were pinned to four WSL2 CPUs, with `qnx/wsl/pin_cores.sh`. Active docs now
+  say so, and the live-demo and pinning scripts are in `qnx/wsl/`.
+- **By:** Ömer, from the Windows run notes

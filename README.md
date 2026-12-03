@@ -75,7 +75,7 @@ breathing waveforms continue. [Live capture commands](docs/video-script.md#a-spl
 
 The `bg_live_demo` rerun (`47870c1`, 2026-12-02 at 14:38) used the same desktop as the timer benchmarks.
 QNX used FIFO 60 on guest CPU 1 with priority-5 hogs. Linux used `chrt -f 80` with `SCHED_OTHER` hogs.
-QEMU had four guest vCPUs and was pinned to four WSL2 CPUs. A stale second instance was stopped.
+QEMU ran the same two-vCPU guest and its host threads were pinned to four WSL2 CPUs (`qnx/wsl/pin_cores.sh`). A stale second instance was stopped.
 QNX and Linux counted **8 and 0** wakes at least 1 ms late in 10 s at idle, then **+12 and +26** over 30 s
 with CPU hogs (rolling p99 about **0.55–0.85 ms** and **0.1 ms**, respectively). The gap largely disappeared
 with both loops at real-time priority. QNX's idle misses point to nested virtualization as a likely major

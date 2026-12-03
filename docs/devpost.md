@@ -58,7 +58,7 @@ The matched-load Linux CPU-only rerun is pending. [Rerun handoff](../handoff/neo
 
 ### Live dashboard timing under real-time priorities
 
-The `bg_live_demo` rerun (`47870c1`, 2026-12-02 at 14:38) used the same desktop as T-001 and T-021. QNX used FIFO 60 on guest CPU 1 with priority-5 hogs. Linux used `chrt -f 80` with `SCHED_OTHER` hogs. QEMU had four guest vCPUs and was pinned to four WSL2 CPUs. A stale second instance was stopped.
+The `bg_live_demo` rerun (`47870c1`, 2026-12-02 at 14:38) used the same desktop as T-001 and T-021. QNX used FIFO 60 on guest CPU 1 with priority-5 hogs. Linux used `chrt -f 80` with `SCHED_OTHER` hogs. QEMU ran the same two-vCPU guest and its host threads were pinned to four WSL2 CPUs (`qnx/wsl/pin_cores.sh`). A stale second instance was stopped.
 
 In 10 s at idle, QNX and Linux counted 8 and 0 timer wakes at least 1 ms late. Over 30 s with CPU hogs, the counts rose by 12 and 26, with rolling p99 about 0.55–0.85 ms and 0.1 ms, respectively. The live gap largely disappeared with both loops at real-time priority. The eight QNX idle misses point to nested virtualization as a likely major source of noise. [Live measurements](measurements.md#live-split-screen-dashboard)
 
