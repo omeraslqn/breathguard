@@ -1,67 +1,54 @@
 # BreathGuard voiceover
 
-[Video script and on-screen labels](video-script.md#timeline-and-shot-list)
+Recorded by Ömer, one file per line (`01.m4a` … `32.m4a`). Plain, spoken English. The end card reuses line 04.
+On-screen labels and the shot list are in [video-script.md](video-script.md#timeline-and-shot-list).
 
-01 · 0:00–0:05 — Every breath on time, even when the AI fails.
+## Hook
+01 — Imagine a ventilator that uses AI to watch every breath.
+02 — Now imagine that AI crashes in the middle of the night.
+03 — The patient should never feel it.
+04 — This is BreathGuard. Every breath on time, even when the AI fails.
+05 — It's a simulation for research, not a medical device.
 
-02 · 0:05–0:10 — This simulation is for research and demonstration.
+## Live dashboard
+06 — On the left, it runs on QNX. On the right, on standard Linux.
+07 — Both are breathing for the same simulated patient.
+08 — Now let's break the AI.
+09 — The AI goes down, but look at the waves. They keep moving.
 
-03 · 0:05–0:10 — It is not a medical device.
+## Timer test (T-001)
+10 — We also pushed both systems hard, filling every CPU with busy work.
+11 — Linux was late about eighteen hundred times in one minute.
+12 — QNX wasn't late once.
+13 — The setups weren't identical, so every detail is in the README.
 
-04 · 0:10–0:23 — Both panels show the simulated patient's pressure, flow and volume.
+## How it works
+14 — Here's what happens inside.
+15 — A simulated lung sends a new sample every millisecond.
+16 — The controller wakes up right away and prepares the next breath.
+17 — QNX lets us give the controller its own core and a high priority.
+18 — The AI lives on the other core, with a strict time budget.
 
-05 · 0:10–0:23 — Watch the AI status and waveforms as we trigger the fault.
+## Real crash and recovery (T-019)
+19 — The AI also runs as a separate program.
+20 — So this time, let's really kill it.
+21 — A supervisor notices and starts a fresh copy.
+22 — It's back in about twenty milliseconds.
+23 — And the controller never stopped.
 
-06 · 0:23–0:35 — The Kill AI button pauses inference to simulate a fault.
+## Priority on QNX (T-021)
+24 — Priority really matters here.
+25 — Under the same load on QNX, our loop never missed a deadline.
+26 — Without priority, it missed over fifty thousand.
 
-07 · 0:23–0:35 — The AI status shows restarting while the breathing waveforms keep moving.
+## The AI model
+27 — The AI started as a bigger model, trained on simulated breaths.
+28 — We shrank it into a tiny model, about nine kilobytes, written in C.
 
-08 · 0:35–0:47 — In a separate timer test, we loaded every CPU.
+## Checks
+29 — We tested it carefully. It gives the same answers as the original.
+30 — And on QNX, every breath started exactly where it should.
 
-09 · 0:35–0:47 — Linux missed about eighteen hundred deadlines in one minute; QNX missed none.
-
-10 · 0:35–0:47 — The loads differed in size, so the full conditions are in the README.
-
-11 · 0:47–1:04 — The lung shares a new sample every millisecond.
-
-12 · 0:47–1:04 — A QNX pulse wakes the controller to prepare the next valve command.
-
-13 · 0:47–1:04 — We can read the current tick and pressure from dev lung.
-
-14 · 1:04–1:22 — Runmasks give the control threads their own guest core.
-
-15 · 1:04–1:22 — FIFO priorities set their execution order.
-
-16 · 1:04–1:22 — The AI runs on the other core with a sporadic CPU budget.
-
-17 · 1:22–1:30 — The AI runs in its own process, separate from the controller.
-
-18 · 1:22–1:30 — Now we send it sig kill.
-
-19 · 1:30–1:42 — The supervisor starts a new worker.
-
-20 · 1:30–1:42 — In the QNX detector test, it reported ready and returned a fresh result.
-
-21 · 1:30–1:42 — Both took about twenty milliseconds from the detected exit.
-
-22 · 1:42–1:56 — On QNX, we ran the timer twice with the same four CPU hogs.
-
-23 · 1:42–1:56 — At FIFO sixty, the timer recorded zero overruns.
-
-24 · 1:42–1:56 — At default priority, it recorded over fifty thousand overruns.
-
-25 · 1:56–2:12 — We trained a teacher on simulated breaths using a T four GPU.
-
-26 · 1:56–2:12 — We distilled it into a small int eight student model.
-
-27 · 1:56–2:12 — The student runs in C.
-
-28 · 2:12–2:24 — The C model matched all thirty-two Python reference vectors.
-
-29 · 2:12–2:24 — On QNX, the split loop matched the reference breath boundaries in all three cases.
-
-30 · 2:24–2:32 — At idle, Linux woke up faster, and we report that too.
-
-31 · 2:24–2:32 — On QNX, the AI can fail and every breath still arrives on time.
-
-32 · 2:32–2:40 — Every breath on time, even when the AI fails.
+## Close
+31 — To be fair, Linux woke up a little faster when nothing else was running.
+32 — But when things go wrong, QNX keeps every breath on time.
