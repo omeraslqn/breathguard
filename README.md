@@ -8,6 +8,8 @@ independently of the detector, and a timed backup rhythm takes over if a valve c
 
 > This is a simulation for research and demonstration. **It is not a medical device.**
 
+**▶ Demo video (2:12):** https://youtu.be/zLPXC7pgEyU
+
 ![BreathGuard Dashboard](docs/dashboard.png)
 
 *Illustrative dashboard replay using simulated Linux timing (not measured benchmark data). [15 s UI interaction clip](docs/dashboard-demo.mp4)*
